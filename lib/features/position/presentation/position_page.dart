@@ -36,8 +36,10 @@ class PositionPage extends StatelessWidget {
           children: [
             const AccountProfileCard(),
             if (update != null) PositionUpdateBanner(update: update),
-            if (!services.monitor.hasTokens) const PositionWelcomeCard(),
-            PositionStatusSection(monitor: services.monitor),
+            if (services.monitor.hasTokens)
+              PositionStatusSection(monitor: services.monitor)
+            else
+              PositionWelcomeCard(cloud: services.accounts?.isCloud == true),
             if (overlay != null) OverlaySection(overlay: overlay, prefs: prefs),
           ],
         );

@@ -49,11 +49,11 @@ void main() {
         'hotkeys_suspended': false,
         'hotkey_revision': 1,
       },
-      {'command': 'enable', 'enabled': true, 'request_id': 1},
       {
         'command': 'position',
         'sample': {'valid': true},
       },
+      {'command': 'enable', 'enabled': true, 'request_id': 1},
     ]);
     controller.releaseBacklog();
     expect(helper.messages.last, {'command': 'release_all'});
@@ -65,6 +65,26 @@ void main() {
       'request_id': 2,
     });
     controller.dispose();
+  });
+
+  test('没有有效坐标时也可接管，自动弱网仍未就绪', () async {
+    final helper = FakeHelper();
+    final controller = WeakNetworkController(
+      dataDirectory: '.',
+      supported: true,
+      helperFactory: () => helper,
+    );
+    addTearDown(controller.dispose);
+    await controller.setEnabled(true, confirmRisk: () async => true);
+    helper.pipe.add({
+      'event': 'state',
+      'active': 1,
+      'game_window_found': true,
+      'automatic_ready': false,
+    });
+    expect(controller.enabled, isTrue);
+    expect(controller.active, greaterThan(0));
+    expect(controller.automaticReady, isFalse);
   });
 
   test(

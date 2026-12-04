@@ -115,3 +115,7 @@ class SklandException implements Exception {
   @override
   String toString() => message;
 }
+
+class SklandNetworkException extends SklandException {
+  const SklandNetworkException(super.message);
+}

@@ -11,6 +11,7 @@ import 'package:zipliner_client/app/app_preferences.dart';
 import 'package:zipliner_client/features/position/application/position_monitor.dart';
 import 'package:zipliner_client/features/weak_network/weak_network_controller.dart';
 import 'package:zipliner_client/features/overlay/coordinate_window_host.dart';
+import 'package:zipliner_client/features/seam/seam_recording.dart';
 import 'package:zipliner_client/platform/desktop/game_window_locator.dart';
 import 'package:zipliner_client/platform/desktop/global_hotkey.dart';
 
@@ -45,6 +46,8 @@ class DesktopOverlay extends ChangeNotifier with WindowListener {
   CoordinateWindowHost? _host;
   PositionMonitor? _monitor;
   WeakNetworkController? _weakNetwork;
+  SeamRecording? _seam;
+  List<String> _seamReadout = const [];
   bool _remoteCoordinates = true;
   String? _remoteWeakStatus;
   bool _syncPending = false;
@@ -63,6 +66,22 @@ class DesktopOverlay extends ChangeNotifier with WindowListener {
     _weakNetwork?.removeListener(_weakChanged);
     _weakNetwork = controller;
     controller.addListener(_weakChanged);
+  }
+
+  void attachSeam(SeamRecording recording) {
+    _seam?.removeListener(_seamChanged);
+    _seam = recording;
+    recording.addListener(_seamChanged);
+    _seamChanged();
+  }
+
+  List<String> get seamReadout => _seamReadout;
+
+  void _seamChanged() {
+    final readout = _seam!.readout;
+    if (listEquals(_seamReadout, readout)) return;
+    _seamReadout = readout;
+    _sendSnapshot();
   }
 
   bool get showCoordinates => !_isWindow || _remoteCoordinates;
@@ -87,10 +106,14 @@ class DesktopOverlay extends ChangeNotifier with WindowListener {
   }) async {
     final coordinates = message['coordinatesVisible'] != false;
     final weakStatus = message['weakNetworkText'] as String?;
+    final seamReadout =
+        (message['seamReadout'] as List?)?.cast<String>() ?? const <String>[];
     final geometryChanged =
         coordinates != _remoteCoordinates ||
+        seamReadout.length != _seamReadout.length ||
         (weakStatus == null) != (_remoteWeakStatus == null);
     _remoteCoordinates = coordinates;
+    _seamReadout = seamReadout;
     _remoteWeakStatus = weakStatus;
     if (_isWindow && active && (geometryChanged || restyle)) {
       await _applyStyle();
@@ -109,6 +132,7 @@ class DesktopOverlay extends ChangeNotifier with WindowListener {
       'command': 'snapshot',
       'coordinatesVisible': active,
       'weakNetworkText': weakNetworkText,
+      if (active && _seamReadout.isNotEmpty) 'seamReadout': _seamReadout,
       if (includePreferences) 'preferences': _prefs.export(),
       'position': p == null ? null : [p.x, p.y, p.z],
       'status': monitor?.problem?.title ?? monitor?.status ?? '未连接',
@@ -153,7 +177,8 @@ class DesktopOverlay extends ChangeNotifier with WindowListener {
       base.width,
       base.height +
           (target == null ? 0 : _targetExtraHeight) +
-          (weakNetworkText == null ? 0 : 24),
+          (weakNetworkText == null ? 0 : 24) +
+          (_seamReadout.isEmpty ? 0 : 8 + _seamReadout.length * 15),
     );
   }
 
@@ -470,6 +495,7 @@ class DesktopOverlay extends ChangeNotifier with WindowListener {
     _disposed = true;
     _monitor?.removeListener(_sendSnapshot);
     _weakNetwork?.removeListener(_weakChanged);
+    _seam?.removeListener(_seamChanged);
     if (_initialized && !_isWindow) _prefs.removeListener(_preferencesChanged);
     final host = _host;
     _host = null;

@@ -108,6 +108,7 @@ class PositionMonitor extends ChangeNotifier {
 
   bool _disposed = false;
   int _retryAttempt = 0;
+  bool _refreshedAuthorization = false;
   Timer? _retryTimer;
   Timer? _retryTicker;
 
@@ -120,13 +121,28 @@ class PositionMonitor extends ChangeNotifier {
     return seconds < 0 ? 0 : seconds;
   }
 
+  /// A manual reconnect also refreshes credentials and authorization state.
+  Future<void> reconnect() async {
+    if (_disposed || isConnecting) return;
+    sessions.clear();
+    await start();
+  }
+
   /// 连接；[automatic] 为 true 表示由自动重连触发，不重置退避计数。
   Future<void> start({bool automatic = false}) async {
     if (_disposed) return;
     if (gameWindowPresent != null) {
       _gameWatch ??= Timer.periodic(const Duration(seconds: 1), (_) {
+        final hadGame = _lastGameWindow == true;
+        final present = _readGameWindow();
+        if (hadGame && !present && isConnected) {
+          _autoRetryWanted = true;
+          final role = activeRole;
+          if (role != null) sessions.invalidatePolicy(role);
+          _checkGameWindow();
+          return;
+        }
         if (!_autoRetryWanted || isConnecting || isConnected) {
-          _readGameWindow();
           return;
         }
         final wasWaiting = _waitingForGame;
@@ -144,7 +160,10 @@ class PositionMonitor extends ChangeNotifier {
     _notify();
     _cancelRetry();
     _publisher?.pause();
-    if (!automatic) _retryAttempt = 0;
+    if (!automatic) {
+      _retryAttempt = 0;
+      _refreshedAuthorization = false;
+    }
     final previous = _socket;
     _socket = null;
     await previous?.close();
@@ -165,6 +184,7 @@ class PositionMonitor extends ChangeNotifier {
 
     String? failure;
     bool? retryable;
+    RoleSession? authorizingRole;
     try {
       final profile = accounts;
       if (profile != null) selectedRoleKey = await profile.selectedRole();
@@ -224,6 +244,7 @@ class PositionMonitor extends ChangeNotifier {
       if (run != _runId) return;
       activeRole = role;
       selectedRoleKey = role.key;
+      authorizingRole = role;
       _timing?.stage('direct_account_ready');
       if (!await sessions.policyAgreed(role)) {
         if (run != _runId) return;
@@ -233,6 +254,8 @@ class PositionMonitor extends ChangeNotifier {
       }
       final websocketToken = await sessions.socketToken(role);
       if (run != _runId) return;
+      authorizingRole = null;
+      _refreshedAuthorization = false;
       _timing?.stage('official_token_ready');
       final bound = profile?.isCloud == true
           ? profile!
@@ -280,7 +303,10 @@ class PositionMonitor extends ChangeNotifier {
       );
       if (run == _runId && reason != null) {
         failure = reason;
-        if (RegExp(r'^服务器关闭连接（code="?10002"?）：').hasMatch(reason)) {
+        sessions.invalidatePolicy(role);
+        if (RegExp(r'^服务器关闭连接（code="?10002"?）：').hasMatch(reason) ||
+            reason.contains('鉴权信息无效')) {
+          sessions.invalidateRoleAccount(role);
           retryable = true;
         }
       }
@@ -288,6 +314,17 @@ class PositionMonitor extends ChangeNotifier {
       failure = e.message;
     } on SklandException catch (e) {
       failure = e.message;
+      final role = authorizingRole;
+      if (run == _runId &&
+          role != null &&
+          !_refreshedAuthorization &&
+          (FriendlyError.explain(e.message).action == FixAction.relogin ||
+              e.message.contains('鉴权信息无效'))) {
+        sessions.invalidateRoleAccount(role);
+        _refreshedAuthorization = true;
+        failure = '定位服务鉴权中断，正在刷新连接凭证';
+        retryable = true;
+      }
     } catch (e, stack) {
       AppLog.instance.error('连接异常', e, stack);
       failure = '连接失败';
@@ -297,6 +334,10 @@ class PositionMonitor extends ChangeNotifier {
         _publisher = null;
         if (publisher != null) unawaited(publisher.close());
         connection.transition(PositionPhase.idle);
+        position = null;
+        positionReceivedAt = null;
+        mapId = null;
+        levelId = null;
         if (failure != null) _fail(failure, retryable: retryable);
         _notify();
       }
@@ -346,7 +387,10 @@ class PositionMonitor extends ChangeNotifier {
         connection.transition(PositionPhase.waitingForGame);
         _waitingForGame = true;
         _gameDetectedAt = null;
+        position = null;
         positionReceivedAt = null;
+        mapId = null;
+        levelId = null;
         problem = null;
         status = _openGamePrompt;
         warning = null;

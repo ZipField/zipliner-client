@@ -16,6 +16,8 @@ class _MapConfigurationPageState extends State<MapConfigurationPage> {
   List<Map<String, dynamic>> _maps = [];
   final _regions = <String, List<Map<String, dynamic>>>{};
   final _errors = <String, String>{};
+  final _mapLoads = <String>{};
+  final _metadata = <String, ({bool cached, DateTime? fetchedAt})>{};
 
   @override
   void didChangeDependencies() {
@@ -32,8 +34,6 @@ class _MapConfigurationPageState extends State<MapConfigurationPage> {
     setState(() {
       _loading = true;
       _error = null;
-      _errors.clear();
-      _regions.clear();
     });
     try {
       dynamic data = await api.getMapMetadata('/api/maps/info');
@@ -47,37 +47,7 @@ class _MapConfigurationPageState extends State<MapConfigurationPage> {
       ];
       if (!mounted) return;
       setState(() => _maps = maps);
-      await Future.wait(
-        maps.map((m) async {
-          final id = m['id'] as String;
-          try {
-            final config = await api.getMapMetadata(
-              '/api/maps/region-config',
-              query: {'mapId': id},
-            );
-            if (config is! Map ||
-                config['mapId'] != id ||
-                config['regions'] is! List) {
-              throw const FormatException('高度配置格式无效');
-            }
-            if (!mounted) return;
-            setState(
-              () => _regions[id] = [
-                for (final r in config['regions'] as List)
-                  if (r is Map) r.cast<String, dynamic>(),
-              ],
-            );
-          } catch (e) {
-            if (mounted) {
-              setState(
-                () => _errors[id] = e is ApiException
-                    ? e.message
-                    : '未能读取高度配置，请刷新重试。',
-              );
-            }
-          }
-        }),
-      );
+      await Future.wait(maps.map((map) => _loadMap(map['id'] as String)));
     } catch (e) {
       if (mounted) {
         setState(
@@ -87,6 +57,60 @@ class _MapConfigurationPageState extends State<MapConfigurationPage> {
     } finally {
       if (mounted) setState(() => _loading = false);
     }
+  }
+
+  Future<void> _loadMap(String id) async {
+    if (_mapLoads.contains(id)) return;
+    final api = AppScope.of(context).client;
+    setState(() {
+      _mapLoads.add(id);
+      _errors.remove(id);
+    });
+    try {
+      final result = await api.getMapMetadataResult(
+        '/api/maps/region-config',
+        query: {'mapId': id},
+      );
+      final config = result.data;
+      if (config is! Map ||
+          config['mapId'] != id ||
+          config['regions'] is! List) {
+        throw const FormatException('高度配置格式无效');
+      }
+      if (!mounted) return;
+      setState(() {
+        _regions[id] = [
+          for (final r in config['regions'] as List)
+            if (r is Map) r.cast<String, dynamic>(),
+        ];
+        _metadata[id] = (cached: result.cached, fetchedAt: result.fetchedAt);
+      });
+    } catch (e) {
+      if (mounted) {
+        setState(
+          () => _errors[id] = e is ApiException ? e.message : '未能读取高度配置',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _mapLoads.remove(id));
+    }
+  }
+
+  String _mapStatus(String id) {
+    if (_errors[id] case final error?) {
+      return _regions.containsKey(id) ? '$error，显示上次读取的数据' : error;
+    }
+    if (_mapLoads.contains(id)) {
+      return _regions.containsKey(id) ? '正在刷新，显示上次读取的数据' : '正在读取高度配置…';
+    }
+    final metadata = _metadata[id];
+    final fetchedAt = metadata?.fetchedAt?.toLocal();
+    final time = fetchedAt == null
+        ? null
+        : '${fetchedAt.month}月${fetchedAt.day}日 '
+              '${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(fetchedAt))}';
+    if (metadata?.cached == true) return time == null ? '本机缓存' : '本机缓存 · $time';
+    return time == null ? id : '已读取 · $time';
   }
 
   String _height(Object? value) => value == null ? '无' : value.toString();
@@ -124,20 +148,31 @@ class _MapConfigurationPageState extends State<MapConfigurationPage> {
           for (final map in _maps)
             Card(
               child: ExpansionTile(
+                key: PageStorageKey(map['id'] as String),
                 initiallyExpanded: map['id'] == monitor.mapId,
-                title: Text((map['name'] ?? map['id']).toString()),
-                subtitle: Text(map['id'] as String),
-                children: [
-                  if (_errors[map['id']] != null)
-                    Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Text(
-                        _errors[map['id']]!,
-                        style: TextStyle(
-                          color: Theme.of(context).colorScheme.error,
-                        ),
-                      ),
+                title: Row(
+                  children: [
+                    Expanded(
+                      child: Text((map['name'] ?? map['id']).toString()),
                     ),
+                    if (_errors.containsKey(map['id']) ||
+                        _metadata[map['id']]?.cached == true)
+                      IconButton(
+                        tooltip: '重试此地图',
+                        icon: const Icon(Icons.refresh),
+                        onPressed: _mapLoads.contains(map['id'])
+                            ? null
+                            : () => _loadMap(map['id'] as String),
+                      ),
+                  ],
+                ),
+                subtitle: Text(
+                  _mapStatus(map['id'] as String),
+                  style: _errors.containsKey(map['id'])
+                      ? TextStyle(color: Theme.of(context).colorScheme.error)
+                      : null,
+                ),
+                children: [
                   if (_regions[map['id']] case final regions?) ...[
                     if (regions.isEmpty &&
                         (map['levels'] as List? ?? const []).isEmpty)

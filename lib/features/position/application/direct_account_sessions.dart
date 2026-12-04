@@ -93,6 +93,10 @@ class DirectAccountSessions {
     _policies[_roleKey(role)] = Future.value(true);
   }
 
+  void invalidatePolicy(RoleSession role) {
+    _policies.remove(_roleKey(role));
+  }
+
   /// Request a fresh token for each new position WebSocket.
   Future<String> socketToken(RoleSession role) =>
       client.getWebSocketToken(role.credential, role.region);
@@ -103,6 +107,10 @@ class DirectAccountSessions {
     _credentials.remove(key);
     _policies.removeWhere((k, _) => k.startsWith('$key:'));
     _localVersions.remove(key);
+  }
+
+  void invalidateRoleAccount(RoleSession role) {
+    invalidateAccount(role.tokenId, cloud: role.gameAccountId != null);
   }
 
   void clear() {

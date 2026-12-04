@@ -13,6 +13,7 @@ import 'package:zipliner_client/features/position/application/position_monitor.d
 import 'package:zipliner_client/app/app_preferences.dart';
 import 'package:zipliner_client/features/position/presentation/position_page.dart';
 import 'package:zipliner_client/features/weak_network/weak_network_page.dart';
+import 'package:zipliner_client/features/seam/seam_page.dart';
 import 'package:zipliner_client/features/weak_network/weak_network_controller.dart';
 
 /// 顶层导航。窄屏为底部导航栏，宽屏（桌面）自动切换为侧边导航栏。
@@ -35,6 +36,7 @@ class _HomeShellState extends State<HomeShell> {
       icon: Icons.network_check_outlined,
       selectedIcon: Icons.network_check,
     ),
+    (label: '蹭缝', icon: Icons.height_outlined, selectedIcon: Icons.height),
     (label: '设置', icon: Icons.settings_outlined, selectedIcon: Icons.settings),
   ];
 
@@ -124,6 +126,7 @@ class _HomeShellState extends State<HomeShell> {
     final page = switch (_index) {
       0 => const PositionPage(),
       1 => const WeakNetworkPage(),
+      2 => const SeamPage(),
       _ => const TfSettingsList(),
     };
     // Material 3 宽屏使用侧边导航栏：顶部栏只应覆盖内容区，否则会压在侧栏上方。

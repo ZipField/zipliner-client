@@ -22,3 +22,56 @@ String maskToken(String token) {
 /// 主页读数不需要原工具的对齐空格，只保留最多 5 位小数。
 String formatUpTo5(double value) =>
     formatCoordinate(value).trim().replaceFirst(RegExp(r'\.$'), '');
+
+typedef CoordinateTriple = ({double x, double y, double z});
+
+/// Accepts plain triples and labeled triples copied from map tools.
+CoordinateTriple? parseCoordinateTriple(String value) {
+  final input = value
+      .trim()
+      .replaceAll(RegExp('[，、；]'), ',')
+      .replaceAll('：', ':')
+      .replaceAll('−', '-')
+      .replaceFirst(RegExp(r'^[([{（]'), '')
+      .replaceFirst(RegExp(r'[\])}）]$'), '')
+      .trim();
+  const number = r'[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?';
+  final labeled = RegExp(
+    r'([xyz])\s*[:=]?\s*('
+    '$number)',
+    caseSensitive: false,
+  );
+  double? x, y, z;
+  if (RegExp(r'^[xyz]', caseSensitive: false).hasMatch(input)) {
+    final axes = <String, double>{};
+    var offset = 0;
+    for (final match in labeled.allMatches(input)) {
+      if (!RegExp(r'^[,\s]*$').hasMatch(input.substring(offset, match.start))) {
+        return null;
+      }
+      final axis = match[1]!.toLowerCase();
+      if (axes.containsKey(axis)) return null;
+      axes[axis] = double.parse(match[2]!);
+      offset = match.end;
+    }
+    if (input.substring(offset).trim().isNotEmpty) return null;
+    x = axes['x'];
+    y = axes['y'];
+    z = axes['z'];
+  } else {
+    final values = input.split(RegExp(r'[,\s]+'));
+    if (values.length != 3) return null;
+    x = double.tryParse(values[0]);
+    y = double.tryParse(values[1]);
+    z = double.tryParse(values[2]);
+  }
+  if (x == null ||
+      y == null ||
+      z == null ||
+      !x.isFinite ||
+      !y.isFinite ||
+      !z.isFinite) {
+    return null;
+  }
+  return (x: x, y: y, z: z);
+}

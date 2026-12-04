@@ -64,7 +64,7 @@ class PositionStatusSection extends StatelessWidget {
       case FixAction.agreePolicy:
         await _agreePolicy(context);
       case FixAction.reconnect:
-        await monitor.start();
+        await monitor.reconnect();
     }
   }
 
@@ -80,12 +80,11 @@ class PositionStatusSection extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final role = monitor.activeRole;
-    final position = monitor.position;
     final problem = monitor.problem;
     final retryIn = monitor.retryInSeconds;
     final (icon, color) = monitor.isError
         ? (Icons.error_outline, scheme.error)
-        : monitor.isConnected || position != null
+        : monitor.isConnected
         ? (Icons.check_circle, Colors.green)
         : (Icons.radio_button_unchecked, scheme.onSurfaceVariant);
 
@@ -120,7 +119,7 @@ class PositionStatusSection extends StatelessWidget {
           ),
           trailing: TfButton.text(
             label: '重新连接',
-            onPressed: monitor.isConnecting ? null : monitor.start,
+            onPressed: monitor.isConnecting ? null : monitor.reconnect,
           ),
           subtitle: subtitle.isEmpty
               ? null

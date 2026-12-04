@@ -58,10 +58,10 @@ class WeakNetworkController extends ChangeNotifier {
   bool enabled = false;
   bool busy = false;
   bool ready = false;
-  bool gameWindowFound = false;
-  bool reconnecting = false;
-  String? connectionMessage;
   int active = 0;
+  int connecting = 0;
+  bool automaticReady = false;
+  bool transparentOnly = false;
   int holding = 0;
   int? remaining;
   int releases = 0;
@@ -74,6 +74,7 @@ class WeakNetworkController extends ChangeNotifier {
   String? _shutdownError;
   Future<void>? _pendingCleanup;
   bool _shuttingDown = false;
+  bool restoringDirect = false;
 
   static const driverHelp =
       '无法加载网络驱动（错误码 2）。\n\n'
@@ -125,6 +126,7 @@ class WeakNetworkController extends ChangeNotifier {
   void updatePosition(Map<String, dynamic> sample, String status) {
     final wasConnected = coordinatesConnected;
     _positionSample = sample;
+    if (!coordinatesConnected) automaticReady = false;
     if (ready) _helper?.send({'command': 'position', 'sample': sample});
     if (coordinateStatus != status || wasConnected != coordinatesConnected) {
       coordinateStatus = status;
@@ -132,36 +134,12 @@ class WeakNetworkController extends ChangeNotifier {
     }
   }
 
-  bool get canConnect =>
-      supported &&
-      ready &&
-      !busy &&
-      !reconnecting &&
-      active == 0 &&
-      gameWindowFound;
-
-  String get connectionStatus {
-    if (connectionMessage != null) return connectionMessage!;
-    if (active > 0) return '已连接';
-    if (!ready) {
-      return busy ? '正在准备连接，请允许管理员权限。' : '请先打开“开启功能”并允许管理员权限。';
-    }
-    if (!gameWindowFound) return '未找到游戏窗口，请先打开终末地。';
-    return '暂时断开游戏网络 2 秒后恢复，帮助游戏重新连接。';
-  }
-
-  void connectGame() {
-    if (!canConnect) return;
-    reconnecting = true;
-    connectionMessage = '正在连接，游戏网络将在 2 秒后恢复…';
-    _notify();
-    _helper!.send({'command': 'reconnect'});
-  }
-
   String? get overlayStatus {
     if (!showOverlay) return null;
     if (!enabled) return _offNotice?.isActive == true ? '自动弱网：关' : null;
     if (active == 0) return '自动弱网：等待游戏连接';
+    if (transparentOnly) return '自动弱网：仅转发';
+    if (!automaticReady) return '自动弱网：等待有效坐标';
     if (_releaseNotice?.isActive == true) return '已暂时解除弱网';
     if (holding == 0) return '自动弱网：开';
     return '自动弱网中…${elapsed.floor().clamp(0, maximum.round())}/${maximum.round()}秒';
@@ -194,10 +172,14 @@ class WeakNetworkController extends ChangeNotifier {
   );
   String get status {
     if (!supported) return '弱网功能目前仅支持 Windows';
+    if (restoringDirect) return '正在关闭弱网并确认网络接管已撤销…';
     if (error != null) return error!;
     if (busy) return '正在准备快捷键，请允许管理员权限';
-    if (!enabled) return '功能已关闭，游戏网络正常';
-    if (active == 0) return '等待游戏连接；已在游戏内可点击“连接游戏”';
+    if (!enabled) return '功能已关闭';
+    if (connecting > 0 && active == 0) return '正在建立游戏连接…';
+    if (active == 0) return '等待游戏连接，请在游戏内重新连接或进入游戏。';
+    if (transparentOnly) return '当前连接无法识别，正在正常转发。';
+    if (!automaticReady) return '已接管游戏连接，等待有效坐标。';
     if (holding > 0) {
       return '自动弱网中${remaining == null ? '' : '，$remaining 秒后暂时解除弱网'}';
     }
@@ -216,7 +198,7 @@ class WeakNetworkController extends ChangeNotifier {
   }
 
   Future<void> setTargetExecutable(String executable) async {
-    if (busy || reconnecting) throw StateError('请等待当前连接操作结束后再切换窗口。');
+    if (busy || restoringDirect) throw StateError('请等待当前连接操作结束后再切换窗口。');
     if (preferences?.get(AppPreferences.gameExecutable) == executable) return;
     await setEnabled(false);
     busy = true;
@@ -230,9 +212,7 @@ class WeakNetworkController extends ChangeNotifier {
       if (_shutdownError != null) throw StateError(_shutdownError!);
       active = 0;
       holding = 0;
-      gameWindowFound = false;
       await preferences?.set(AppPreferences.gameExecutable, executable);
-      connectionMessage = null;
     } finally {
       busy = false;
       _notify();
@@ -259,13 +239,8 @@ class WeakNetworkController extends ChangeNotifier {
     bool value, {
     Future<bool> Function()? confirmRisk,
   }) async {
-    if (!supported || _disposed || _shuttingDown) return;
+    if (!supported || _disposed || _shuttingDown || restoringDirect) return;
     if (value && _confirmingRisk) return;
-    if (value && !coordinatesConnected) {
-      error = '请先在“坐标”页面连接角色，再开启弱网。';
-      _notify();
-      return;
-    }
     if (value && !ready && !busy && !_riskAcceptedThisSession) {
       // Consent is required once per client session. The persisted acknowledgement
       // only skips the first-use countdown; it never bypasses this session's dialog.
@@ -285,11 +260,6 @@ class WeakNetworkController extends ChangeNotifier {
         return;
       }
       _riskAcceptedThisSession = true;
-      if (!coordinatesConnected) {
-        error = '坐标连接已断开，请先重新连接角色。';
-        _notify();
-        return;
-      }
     }
     final wasEnabled = enabled;
     enabled = value;
@@ -356,12 +326,12 @@ class WeakNetworkController extends ChangeNotifier {
       }
       ready = true;
       _configure();
+      helper.send({'command': 'position', 'sample': _positionSample});
       helper.send({
         'command': 'enable',
         'enabled': enabled,
         'request_id': _enableRevision,
       });
-      helper.send({'command': 'position', 'sample': _positionSample});
     } catch (e) {
       ready = false;
       _helper = null;
@@ -397,31 +367,22 @@ class WeakNetworkController extends ChangeNotifier {
       ready = false;
       final helper = _helper;
       _helper = null;
-      _failed(message['message']?.toString() ?? '网络辅助程序发生错误');
-      unawaited(_closeHelper(helper));
-      return;
-    }
-    if (message['event'] == 'reconnect') {
-      final phase = message['phase'];
-      reconnecting =
-          phase == 'blocking' ||
-          phase == 'waiting' ||
-          (phase == 'restored' && active == 0);
-      connectionMessage = switch (phase) {
-        'blocking' => '正在连接，游戏网络将在 2 秒后恢复…',
-        'restored' => active > 0 ? null : '已恢复网络，等待游戏重新连接…',
-        _ => message['message']?.toString() ?? '连接未成功，请重试。',
-      };
-      _notify();
+      final failure = message['message']?.toString() ?? '网络辅助程序发生错误';
+      if (message['phase'] == 'reconnect_timeout' && helper != null) {
+        restoringDirect = true;
+        _failed(failure);
+        unawaited(_finishRestoringDirect(helper));
+      } else {
+        _failed(failure);
+        unawaited(_closeHelper(helper));
+      }
       return;
     }
     if (message['event'] != 'state') return;
     active = (message['active'] as num?)?.toInt() ?? 0;
-    if (active > 0) reconnecting = false;
-    gameWindowFound = message['game_window_found'] == true;
-    if (!reconnecting && (active > 0 || !gameWindowFound)) {
-      connectionMessage = null;
-    }
+    connecting = (message['connecting'] as num?)?.toInt() ?? 0;
+    automaticReady = coordinatesConnected && message['automatic_ready'] == true;
+    transparentOnly = message['transparent_only'] == true;
     holding = (message['holding'] as num?)?.toInt() ?? 0;
     releases = (message['release_revision'] as num?)?.toInt() ?? 0;
     if (_awaitingReleaseRevision == null ||
@@ -435,13 +396,22 @@ class WeakNetworkController extends ChangeNotifier {
     _notify();
   }
 
+  Future<void> _finishRestoringDirect(NetworkHelperBridge helper) async {
+    await _closeHelper(helper);
+    restoringDirect = false;
+    error = _shutdownError == null
+        ? '弱网接管已撤销。请在游戏内重新连接。'
+        : '无法确认弱网清理完成。$_shutdownError';
+    _notify();
+  }
+
   void _failed(String message) {
     if (enabled) _showOffNotice();
     enabled = false;
-    reconnecting = false;
     active = 0;
-    gameWindowFound = false;
-    connectionMessage = null;
+    connecting = 0;
+    automaticReady = false;
+    transparentOnly = false;
     error = message;
     AppLog.instance.warn('弱网：$message');
     _notify();

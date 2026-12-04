@@ -391,7 +391,7 @@ class SklandClient {
         options: Options(method: method, headers: headers),
       );
     } on DioException catch (e) {
-      throw SklandException(switch (e.type) {
+      throw SklandNetworkException(switch (e.type) {
         DioExceptionType.connectionTimeout ||
         DioExceptionType.sendTimeout ||
         DioExceptionType.receiveTimeout => '连接森空岛超时，请检查网络',
@@ -409,6 +409,7 @@ class SklandClient {
       }
     }
     final status = response.statusCode ?? 0;
+    if (status >= 500) throw SklandNetworkException('请求失败: $status');
     if (status < 200 || status >= 300) throw SklandException('请求失败: $status');
     final text = response.data ?? '';
     try {

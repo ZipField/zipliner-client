@@ -32,8 +32,10 @@ class WeakNetworkPage extends StatelessWidget {
   Future<void> _editHotkey(BuildContext context, bool toggle) async {
     final services = AppScope.of(context);
     final controller = services.weakNetwork;
+    final wasSuspended = controller.hotkeys.suspended;
     controller.hotkeys.suspended = true;
     final overlay = services.overlay;
+    final wasPaused = overlay?.hotkeyPaused ?? false;
     if (overlay != null) overlay.hotkeyPaused = true;
     try {
       final binding = await showTfDialog<WeakHotkey>(
@@ -45,7 +47,7 @@ class WeakNetworkPage extends StatelessWidget {
       if (binding == null || !context.mounted) return;
       final prefs = TfFramework.of(context).preferences;
       if (overlay != null &&
-          binding.key == AppPreferences.hotkeyOf(prefs).key) {
+          binding.overlapsSingleKey(AppPreferences.hotkeyOf(prefs).key)) {
         showTfToast(context, '该按键已用于坐标窗口，请换一个按键', type: TfToastType.warning);
         return;
       }
@@ -55,8 +57,8 @@ class WeakNetworkPage extends StatelessWidget {
         showTfToast(context, error.toString(), type: TfToastType.error);
       }
     } finally {
-      controller.hotkeys.suspended = false;
-      if (overlay != null) overlay.hotkeyPaused = false;
+      controller.hotkeys.suspended = wasSuspended;
+      if (overlay != null) overlay.hotkeyPaused = wasPaused;
     }
   }
 
@@ -70,7 +72,7 @@ class WeakNetworkPage extends StatelessWidget {
           TfSection(
             title: '弱网控制',
             footer: controller.supported
-                ? '每次启动后首次启用弱网，需先确认风险提示，再允许管理员权限。未连接游戏时可点击“连接游戏”。'
+                ? '可提前开启。收到有效坐标后才开始自动弱网。首次开启需要确认风险提示并允许管理员权限。'
                 : '当前平台仅提供坐标等功能，弱网控制需要在 Windows 电脑上使用。',
             children: [
               TfListTile(
@@ -79,7 +81,7 @@ class WeakNetworkPage extends StatelessWidget {
                 subtitle: Text(controller.status),
                 trailing: Switch(
                   value: controller.enabled,
-                  onChanged: controller.supported
+                  onChanged: controller.supported && !controller.restoringDirect
                       ? (value) => _setEnabled(context, value)
                       : null,
                 ),
@@ -108,15 +110,9 @@ class WeakNetworkPage extends StatelessWidget {
                     ? () => _editMaximum(context)
                     : null,
               ),
-              TfListTile(
-                title: const Text('连接游戏'),
-                subtitle: Text(controller.connectionStatus),
-                trailing: TfButton(
-                  label: controller.reconnecting ? '连接中…' : '连接游戏',
-                  onPressed: controller.canConnect
-                      ? controller.connectGame
-                      : null,
-                ),
+              const TfListTile(
+                title: Text('如何连接游戏'),
+                subtitle: Text('开启弱网后进入游戏。若已在游戏中，可回到登录界面重新登录，或断开电脑网络后再重新连接。'),
               ),
               TfListTile(
                 title: const Text('在悬浮窗显示弱网状态'),

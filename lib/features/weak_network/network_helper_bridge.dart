@@ -192,8 +192,14 @@ class WindowsNetworkHelper implements NetworkHelperBridge {
     Object? failure;
     try {
       if (_socket != null) {
-        _socket!.write('${jsonEncode({'command': 'shutdown'})}\n');
-        await _socket!.flush().timeout(const Duration(seconds: 2));
+        if (!_shutdown.isCompleted) {
+          try {
+            _socket!.write('${jsonEncode({'command': 'shutdown'})}\n');
+            await _socket!.flush().timeout(const Duration(seconds: 2));
+          } catch (_) {
+            // A helper that is already stopping can still acknowledge cleanup.
+          }
+        }
         final result = await _shutdown.future.timeout(
           const Duration(seconds: 15),
         );

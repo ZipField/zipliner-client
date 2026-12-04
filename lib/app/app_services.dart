@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:tf_framework/tf_framework.dart';
 
 import 'package:zipliner_client/features/overlay/desktop_overlay.dart';
+import 'package:zipliner_client/features/seam/seam_recording.dart';
 import 'package:zipliner_client/platform/desktop/game_window_locator.dart';
 import 'package:zipliner_client/features/weak_network/weak_network_controller.dart';
 import 'package:zipliner_client/features/weak_network/region_position_link.dart';
@@ -47,6 +48,8 @@ class AppServices {
              dataDirectory: dataDirectory,
              preferences: preferences,
            ) {
+    seam = SeamRecording(monitor);
+    overlay?.attachSeam(seam);
     overlay?.attachWeakNetwork(this.weakNetwork);
     mapNames = MapNames(client);
     _regionPositionLink = RegionPositionLink(client, monitor, this.weakNetwork);
@@ -63,6 +66,7 @@ class AppServices {
 
   late final RegionPositionLink _regionPositionLink;
   late final MapNames mapNames;
+  late final SeamRecording seam;
 
   /// 生产装配：Cookie 与 token 都存到系统安全存储。
   factory AppServices.create(
@@ -205,9 +209,10 @@ class AppServices {
     accounts?.dispose();
     _regionPositionLink.dispose();
     mapNames.dispose();
+    overlay?.dispose();
+    seam.dispose();
     monitor.dispose();
     weakNetwork.dispose();
-    overlay?.dispose();
     updates.dispose();
   }
 }

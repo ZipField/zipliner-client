@@ -263,12 +263,13 @@ void main() {
 
   test('website sync state stays hidden until the upload is acknowledged and clears when viewers leave', () async {
     final hub = _Hub();
-    var syncChanges = 0;
-    final publisher = DesktopPositionPublisher(
+    final syncStates = <bool>[];
+    late final DesktopPositionPublisher publisher;
+    publisher = DesktopPositionPublisher(
       _Api(),
       _role,
       hubFactory: () => hub,
-      onSyncChanged: () => syncChanges++,
+      onSyncChanged: () => syncStates.add(publisher.syncedToWebsite),
     );
     publisher.start();
     await pumpUntil(
@@ -285,11 +286,11 @@ void main() {
     expect(publisher.syncedToWebsite, isFalse);
     upload.complete(null);
     await pumpUntil(() => publisher.syncedToWebsite);
-    expect(syncChanges, 1);
+    expect(syncStates.last, isTrue);
 
     hub.setViewers(false);
     expect(publisher.syncedToWebsite, isFalse);
-    expect(syncChanges, 2);
+    expect(syncStates.last, isFalse);
     await publisher.close();
   });
 

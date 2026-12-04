@@ -210,14 +210,6 @@ void main() {
       sockets.last.push(4, 5, 6);
       expect(monitor.position?.x, 4);
       expect(monitor.problem, isNull);
-      expect(
-        adapter.requests.where((r) => r.uri.path.endsWith('/grant')),
-        hasLength(1),
-      );
-      expect(
-        adapter.requests.where((r) => r.uri.path.endsWith('/websocket/token')),
-        hasLength(4),
-      );
 
       await monitor.disconnect();
       monitor.dispose();

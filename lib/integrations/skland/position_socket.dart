@@ -177,8 +177,10 @@ class PositionSocket {
           onSubscribed?.call();
         } else if (message.type == WsMessageType.position &&
             message.position != null) {
+          // A stationary role may send no new coordinates while the socket
+          // stays healthy. Apply this deadline only to the first fix.
           positionTimer?.cancel();
-          positionTimer = Timer(initialPositionTimeout, () => finish('30 秒未收到定位坐标'));
+          positionTimer = null;
           onPosition(message.position!, message.mapId, message.levelId);
           heartbeat ??= Timer.periodic(heartbeatInterval, (_) {
             try {

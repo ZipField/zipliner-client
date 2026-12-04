@@ -68,7 +68,10 @@ class ApiClient {
   Future<dynamic> getMapMetadata(
     String path, {
     Map<String, Object?>? query,
-  }) async {
+  }) async => (await getMapMetadataResult(path, query: query)).data;
+
+  Future<({dynamic data, bool cached, DateTime? fetchedAt})>
+  getMapMetadataResult(String path, {Map<String, Object?>? query}) async {
     if (path != '/api/maps/info' && path != '/api/maps/region-config') {
       throw ArgumentError('Only public map metadata can be cached');
     }
@@ -89,14 +92,22 @@ class ApiClient {
                     content['mapId'] != query?['mapId'])) {
         throw const FormatException('地图配置格式无效');
       }
+      final fetchedAt = DateTime.now();
       if (metadataPreferences != null) {
         try {
-          await metadataPreferences!.set(key, jsonEncode(data));
+          await metadataPreferences!.set(
+            key,
+            jsonEncode({
+              'metadataCacheVersion': 1,
+              'fetchedAt': fetchedAt.toIso8601String(),
+              'payload': data,
+            }),
+          );
         } catch (_) {
           /* A cache write failure must not discard live metadata. */
         }
       }
-      return data;
+      return (data: data, cached: false, fetchedAt: fetchedAt);
     } on ApiException catch (e) {
       if (e.isUnauthorized ||
           e.isForbidden ||
@@ -105,7 +116,15 @@ class ApiClient {
       }
       final cached = metadataPreferences?.get(key) ?? '';
       if (cached.isEmpty) rethrow;
-      return jsonDecode(cached);
+      final record = jsonDecode(cached);
+      if (record is Map && record['metadataCacheVersion'] == 1) {
+        return (
+          data: record['payload'],
+          cached: true,
+          fetchedAt: DateTime.tryParse(record['fetchedAt']?.toString() ?? ''),
+        );
+      }
+      return (data: record, cached: true, fetchedAt: null);
     }
   }
 

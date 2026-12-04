@@ -16,6 +16,14 @@ void main() {
       expect(maskToken('ABCDEFGHIJKL'), 'ABCD...IJKL');
       expect(maskToken('short'), '***');
     });
+
+    test('地图坐标可以整组粘贴，带轴名时按轴填入', () {
+      const expected = (x: -695.437, y: 130.4, z: 215.297);
+      expect(parseCoordinateTriple('（-695.437，130.40，215.297）'), expected);
+      expect(parseCoordinateTriple('Z=215.297 X：-695.437 Y=130.4'), expected);
+      expect(parseCoordinateTriple('X=1 X=2 Z=3'), isNull);
+      expect(parseCoordinateTriple('1 2 Infinity'), isNull);
+    });
   });
 
   group('FollowWindowPlacement', () {

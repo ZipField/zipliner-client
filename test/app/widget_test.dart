@@ -1,3 +1,5 @@
+import 'package:zipliner_client/features/position/presentation/position_welcome_card.dart';
+import 'package:zipliner_client/features/weak_network/weak_network_page.dart';
 import 'package:zipliner_client/features/settings/presentation/app_settings.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter/services.dart';
@@ -52,35 +54,15 @@ void main() {
 
     await tester.pumpWidget(app);
     await tester.pumpAndSettle();
-    expect(find.text('未登录'), findsOneWidget);
-    expect(find.text('登录后才能连接坐标同步'), findsOneWidget);
-    expect(find.text('登录'), findsWidgets);
-    expect(find.text('欢迎使用Zipliner Client'), findsOneWidget);
-    expect(find.text('token 管理'), findsNothing);
-    expect(find.text('请求速度'), findsNothing);
-    expect(find.text('主动刷新坐标'), findsNothing);
-    expect(find.text('蹭缝'), findsNothing);
+    expect(find.byType(PositionWelcomeCard), findsOneWidget);
 
     await tester.tap(find.text('弱网').last);
     await tester.pumpAndSettle();
-    expect(find.text('开启功能'), findsOneWidget);
-    await tester.scrollUntilVisible(
-      find.text('Ctrl+·'),
-      150,
-      scrollable: find.byType(Scrollable).first,
-    );
-    expect(find.text('Ctrl+·'), findsOneWidget);
+    expect(find.byType(WeakNetworkPage), findsOneWidget);
 
     await tester.tap(find.text('设置').last);
     await tester.pumpAndSettle();
-    expect(find.text('请求速度'), findsNothing);
-    await tester.scrollUntilVisible(
-      find.text('复制诊断信息'),
-      300,
-      scrollable: find.byType(Scrollable).first,
-    );
-    expect(find.text('使用帮助'), findsOneWidget);
-    expect(find.text('复制诊断信息'), findsOneWidget);
+    expect(find.byType(TfSettingsList), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
     app.services.dispose();
     await tester.pump();

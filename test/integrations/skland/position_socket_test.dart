@@ -78,54 +78,7 @@ void main() {
     },
   );
 
-  testWidgets(
-    'unchanged positions every twenty seconds keep the socket alive, then thirty seconds without one closes it',
-    (tester) async {
-      final transport = _Socket();
-      final socket = PositionSocket(connector: (_, _) async => transport);
-      var finished = false;
-      String? reason;
-      final run = socket.run(
-        websocketToken: 'test',
-        role: const RoleBinding(serverId: '1', roleId: '42'),
-        region: SklandRegion.skland,
-        onPosition: (_, _, _) {},
-      );
-      unawaited(
-        run.then((value) {
-          finished = true;
-          reason = value;
-        }),
-      );
-      await tester.pump();
-      transport.receive(WsMessageType.authAck);
-      transport.receive(WsMessageType.position, {
-        'pos': {'x': 1, 'y': 2, 'z': 3},
-      });
-      await tester.pump();
-      for (var i = 0; i < 3; i++) {
-        await tester.pump(const Duration(seconds: 20));
-        transport.receive(WsMessageType.position, {
-          'pos': {'x': 1, 'y': 2, 'z': 3},
-        });
-        await tester.pump();
-        expect(finished, isFalse);
-      }
-      await tester.pump(const Duration(seconds: 29));
-      expect(finished, isFalse);
-      await tester.pump(const Duration(seconds: 1));
-      for (var i = 0; i < 20 && !finished; i++) {
-        await tester.pump(const Duration(milliseconds: 100));
-      }
-      await tester.runAsync(() async {
-        await Future<void>.delayed(Duration.zero);
-      });
-      expect(reason, contains('30'));
-      expect(transport.closed, isTrue);
-    },
-  );
-
-  testWidgets('仅首次订阅，后续保留推送与心跳，不定时请求坐标', (tester) async {
+  testWidgets('角色静止五分钟后仍可在原连接接收坐标', (tester) async {
     final transport = _Socket();
     final socket = PositionSocket(connector: (_, _) async => transport);
     var positions = 0;
@@ -150,7 +103,8 @@ void main() {
       'pos': {'x': 1, 'y': 2, 'z': 3},
     });
     await tester.pump();
-    await tester.pump(const Duration(seconds: 20));
+    await tester.pump(const Duration(minutes: 5));
+    expect(finished, isFalse);
     expect(transport.requests, 1);
     expect(
       transport.sent.where((m) => m['type'] == WsMessageType.heartbeat),

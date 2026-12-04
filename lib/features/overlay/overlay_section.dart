@@ -23,6 +23,10 @@ class OverlaySection extends StatelessWidget {
   final TfPreferencesController prefs;
 
   Future<void> _captureHotkey(BuildContext context) async {
+    final weakNetwork = AppScope.of(context).weakNetwork;
+    final wasSuspended = weakNetwork.hotkeys.suspended;
+    final wasPaused = overlay.hotkeyPaused;
+    weakNetwork.hotkeys.suspended = true;
     overlay.hotkeyPaused = true;
     final ({PhysicalKeyboardKey key, String label})? result;
     try {
@@ -33,9 +37,18 @@ class OverlaySection extends StatelessWidget {
         actions: const [TfDialogAction(label: '取消')],
       );
     } finally {
-      overlay.hotkeyPaused = false;
+      overlay.hotkeyPaused = wasPaused;
+      weakNetwork.hotkeys.suspended = wasSuspended;
     }
-    if (result == null) return;
+    if (result == null || !context.mounted) return;
+    if (weakNetwork.supported &&
+        [
+          weakNetwork.toggleHotkey,
+          weakNetwork.releaseHotkey,
+        ].any((binding) => binding.overlapsSingleKey(result!.key))) {
+      showTfToast(context, '该按键已用于弱网，请换一个按键', type: TfToastType.warning);
+      return;
+    }
     await AppPreferences.setHotkey(prefs, result.key, result.label);
     overlay.registerHotkey();
   }

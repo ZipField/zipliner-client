@@ -7,11 +7,17 @@ import 'package:zipliner_client/app/app_info.dart';
 import 'package:zipliner_client/shared/logging/app_log.dart';
 
 class UpdateInfo {
-  const UpdateInfo({required this.version, required this.url, this.notes});
+  const UpdateInfo({
+    required this.version,
+    required this.url,
+    this.notes,
+    this.downloads = const {},
+  });
 
   final String version;
   final String url;
   final String? notes;
+  final Map<TargetPlatform, String> downloads;
 }
 
 /// 查询 GitHub 上的最新 Release，有新版本时提示用户下载。
@@ -90,6 +96,7 @@ class UpdateChecker extends ChangeNotifier {
           version: tag,
           url: url,
           notes: data['body']?.toString(),
+          downloads: _platformDownloads(data['assets']),
         );
         lastResult = '发现新版本 $tag';
         AppLog.instance.info('发现新版本 $tag（当前 $currentVersion）');
@@ -105,6 +112,28 @@ class UpdateChecker extends ChangeNotifier {
       checking = false;
       if (!_disposed) notifyListeners();
     }
+  }
+
+  static Map<TargetPlatform, String> _platformDownloads(Object? assets) {
+    final downloads = <TargetPlatform, String>{};
+    if (assets is! List) return downloads;
+    for (final asset in assets.whereType<Map>()) {
+      final name = (asset['name']?.toString() ?? '').toLowerCase();
+      final uri = Uri.tryParse(asset['browser_download_url']?.toString() ?? '');
+      if (!name.startsWith('zipliner-client-') ||
+          uri?.scheme != 'https' ||
+          uri!.host.isEmpty) {
+        continue;
+      }
+      final platform = switch (name) {
+        _ when name.endsWith('-android.apk') => TargetPlatform.android,
+        _ when name.endsWith('-windows-x64.zip') => TargetPlatform.windows,
+        _ when name.endsWith('-linux-x64.tar.gz') => TargetPlatform.linux,
+        _ => null,
+      };
+      if (platform != null) downloads[platform] = uri.toString();
+    }
+    return downloads;
   }
 
   /// 比较 `v1.2.3` 形式的版本号；当前版本不是正式版本号（如 `dev`）时不提示。

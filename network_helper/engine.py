@@ -16,13 +16,14 @@ from frame_stream import DownstreamFilter
 from transport import Redirector, owner_is_game, SERVER_PORT, pump_downstream, release_received_snapshot, close_divert
 from weak_state import WeakState
 from helper_hotkeys import HelperHotkeys
-from game_connection import GameNetworkBlock, game_window_paths, game_tcp_snapshot
 from coordinate_gate import PositionEvidence, ConnectionGate
 from driver_service import unload_driver
 from process_identity import process_identity
 from network_log import NetworkLog
 
-RECONNECT_WAIT_SECONDS = 5
+UPSTREAM_CONNECT_TIMEOUT = 10
+RELAY_RETRY_WINDOW_SECONDS = 15
+RELAY_WAIT_SECONDS = 5
 
 
 class Engine:
@@ -31,6 +32,7 @@ class Engine:
         self.control = control
         self.state = WeakState()
         self.stop = threading.Event()
+        self.divert_stop = threading.Event()
         self.lock = threading.RLock()
         self.write_lock = threading.Lock()
         self.connections = {}
@@ -45,132 +47,55 @@ class Engine:
         self.hotkeys = HelperHotkeys(self.hotkey_event)
         self.closing = False
         self.closed = False
-        self.reconnecting = False
-        self.reconnect_cancel = threading.Event()
-        self.reconnect_worker = None
-        self.reconnect_block = None
-        self.reconnect_deadline = None
-        self.reconnect_connected = threading.Event()
-        self.game_paths = []
-        self.last_window_check = 0
+        self.relay_attempts = {}
+        self.relay_window_end = None
         self.phase = 'startup'
         self.driver_attempted = False
         self.divert_worker = None
         self.handshake_log_counts = {}
+        self.client_data_seen = set()
         self.identity = None
 
-    def request_connection(self):
-        # Recheck here: the UI's last status can be stale by the time it is clicked.
+    def arm_relay_timeout(self, route_key):
         with self.lock:
-            if self.reconnect_deadline is not None and not self.reconnect_connected.is_set():
-                self.send(event='reconnect', phase='waiting',
-                          message='网络已恢复，正在等待游戏连接，请勿重复点击。')
+            if (self.closing or self.stop.is_set() or not self.state.active()
+                    or any(c['receiving'] for c in self.connections.values())):
                 return
-            if self.reconnecting or self.closing or self.connections:
-                self.send(event='reconnect', phase='error', message='当前已连接或正在连接，请稍候。')
-                return
-        paths = game_window_paths(self.target_executable)
-        if not paths:
-            self.send(event='reconnect', phase='error', message='未找到游戏窗口，请先打开终末地。')
-            return
-        # Run on the control thread, serialized with ordinary enable commands.
-        self.open_network()
-        self.reconnecting = True
-        self.reconnect_cancel.clear()
-        self.reconnect_connected.clear()
-        # An unsuccessful connection attempt must not leave a transparent relay
-        # intercepting future game retries indefinitely. This survives worker errors.
-        self.reconnect_deadline = time.monotonic() + 2 + RECONNECT_WAIT_SECONDS
+            now = time.monotonic()
+            if self.relay_window_end is None:
+                self.relay_window_end = now + RELAY_RETRY_WINDOW_SECONDS
+            if now <= self.relay_window_end:
+                # Retransmitted SYNs share one deadline. A new socket gets its own.
+                self.relay_attempts.setdefault(route_key, now + RELAY_WAIT_SECONDS)
 
-        def reconnect():
-            block = None
-            failure = None
-            try:
-                # Prepare interception before the game creates a fresh connection.
-                block = GameNetworkBlock()
-                with self.lock:
-                    self.reconnect_block = block
-                if self.reconnect_cancel.is_set():
-                    return
-                self.log_game_connections('before_block', paths)
-                if self.reconnect_cancel.is_set():
-                    return
-                block.open(paths)
-                self.log('RECONNECT_BLOCK_STARTED', duration=2,
-                         filter_ids=list(block.filter_ids))
-                self.send(event='reconnect', phase='blocking')
-                # Logging/control notifications cannot extend the actual lease.
-                remaining = max(0, 2 - (time.monotonic() - block.committed_at))
-                self.reconnect_cancel.wait(remaining)
-            except Exception as error:
-                failure = str(error)
-                self.log('RECONNECT_FAILED', error=failure)
-            finally:
-                if block:
-                    try:
-                        block.close()
-                    except Exception as error:
-                        failure = str(error)
-                        self.stop.set()
-                        self.log('RECONNECT_CLEANUP_FAILED', error=failure,
-                                 filter_ids=list(block.filter_ids))
-                        # Keep the block reachable for Engine.close's retry.
-                    else:
-                        with self.lock:
-                            if self.reconnect_block is block:
-                                self.reconnect_block = None
-                self.reconnecting = False
-                if not self.closing and not self.stop.is_set():
-                    try:
-                        if failure:
-                            self.send(event='reconnect', phase='error', message=failure)
-                        else:
-                            self.reconnect_deadline = (None if self.reconnect_cancel.is_set() else
-                                                       time.monotonic() + RECONNECT_WAIT_SECONDS)
-                            self.log('RECONNECT_NETWORK_RESTORED',
-                                     elapsed=None if not block or block.committed_at is None else
-                                     round(time.monotonic() - block.committed_at, 3),
-                                     cancelled=self.reconnect_cancel.is_set())
-                            self.send(event='reconnect', phase='restored')
-                            self.log_game_connections('after_block', paths)
-                    except OSError:
-                        pass
-
-        # This is deliberately separate from thread(): a failed request is not a
-        # fatal keyboard-service error, and its filters must always be removed.
-        self.reconnect_worker = threading.Thread(target=reconnect, daemon=True)
-        self.reconnect_worker.start()
-
-    def cancel_reconnect(self):
-        self.reconnect_cancel.set()
-        self.reconnect_deadline = None
+    def check_relay_timeout(self):
         with self.lock:
-            block = self.reconnect_block
-        if block:
-            try:
-                block.close()
-            except Exception as error:
+            now = time.monotonic()
+            expired = {key for key, deadline in self.relay_attempts.items() if now >= deadline}
+            if not expired:
+                return
+            waiting = any(now < deadline for deadline in self.relay_attempts.values())
+            if not waiting:
                 self.stop.set()
-                self.log('RECONNECT_CLEANUP_FAILED', error=str(error),
-                         filter_ids=list(block.filter_ids))
-
-    def log_game_connections(self, phase, paths):
-        try:
-            self.log('GAME_TCP_SNAPSHOT', phase=phase, connections=game_tcp_snapshot(paths))
-        except Exception as error:
-            self.log('GAME_TCP_SNAPSHOT_FAILED', phase=phase, error=str(error))
-
-    def check_reconnect_timeout(self):
-        deadline = self.reconnect_deadline
-        if deadline is None or self.reconnect_connected.is_set() or time.monotonic() < deadline:
+            stalled = [sock for connection in self.connections.values()
+                       if not connection['receiving']
+                       and (connection['route']['remote'], connection['route']['client_port']) in expired
+                       for sock in connection['sockets']]
+        if not waiting:
+            self.fail_open()
             return
-        self.reconnect_deadline = None
+        for sock in stalled:
+            try:
+                sock.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+
+    def fail_open(self):
         self.state.enable(False)
         self.stop.set()
-        self.cancel_reconnect()
         self.log('RECONNECT_CONNECT_TIMEOUT', intercepted_connections=len(self.connections))
         self.send(event='error', phase='reconnect_timeout',
-                  message='连接游戏超时，正在停止网络接管并恢复直连。请重新进入游戏后再试。')
+                  message='弱网未能建立游戏连接，正在关闭弱网并恢复直连。请在游戏内重试连接。')
 
     def hotkey_event(self, action, revision):
         if self.closing or self.stop.is_set():
@@ -257,9 +182,10 @@ class Engine:
 
     def standby(self):
         """Keep the elevated keyboard service; stop holds and new redirection."""
-        self.cancel_reconnect()
         self.state.enable(False)
         with self.lock:
+            self.relay_attempts.clear()
+            self.relay_window_end = None
             established = {(c['route']['remote'], c['route']['client_port'])
                            for c in self.connections.values() if c['established']}
             if self.redirector:
@@ -294,12 +220,17 @@ class Engine:
         return thread
 
     def divert(self):
-        while not self.stop.is_set():
+        while not self.divert_stop.is_set():
             packet = self.network.recv()
             changed = self.redirector.rewrite(packet)
+            to_relay = changed and packet.dst_port == self.redirector.port
+            if to_relay and packet.tcp.syn and not packet.tcp.ack:
+                self.arm_relay_timeout((packet.src_addr, packet.src_port))
             sent = self.network.send(packet)
+            if to_relay:
+                self.log_first_client_data(packet, sent)
             if changed and packet.tcp and (packet.tcp.syn or packet.tcp.rst):
-                hop = 'game_to_proxy' if packet.dst_port == self.redirector.port else 'proxy_to_game'
+                hop = 'game_to_proxy' if to_relay else 'proxy_to_game'
                 key = (hop, packet.src_addr, packet.src_port, packet.dst_addr,
                        packet.dst_port, bool(packet.tcp.syn), bool(packet.tcp.ack), bool(packet.tcp.rst))
                 count = self.handshake_log_counts.get(key, 0)
@@ -312,6 +243,22 @@ class Engine:
                              destination=[packet.dst_addr, packet.dst_port],
                              syn=bool(packet.tcp.syn), ack=bool(packet.tcp.ack),
                              rst=bool(packet.tcp.rst), sent_bytes=sent)
+
+    def log_first_client_data(self, packet, sent):
+        key = (packet.src_addr, packet.src_port)
+        with self.lock:
+            if key in self.client_data_seen:
+                return
+        # Record only the size, never the contents of the game packet.
+        size = len(packet.payload or b'')
+        if not size:
+            return
+        with self.lock:
+            if len(self.client_data_seen) >= 512:
+                self.client_data_seen.clear()
+            self.client_data_seen.add(key)
+        self.log('GAME_FIRST_TCP_PAYLOAD', remote=key[0], client_port=key[1],
+                 payload_bytes=size, injected_bytes=sent)
 
     def accept(self):
         while not self.stop.is_set():
@@ -333,6 +280,7 @@ class Engine:
         upstream = None
         ended = threading.Event()
         summary = {}
+        position_after = time.time() * 1000
         with self.lock:
             # A disable can retire a route between accept() and this worker.
             if self.redirector.original((route['remote'], route['client_port'])) is None:
@@ -340,7 +288,8 @@ class Engine:
                 return
             self.next_id += 1
             ident = self.next_id
-            self.connections[ident] = {'holding': False, 'established': False,
+            self.connections[ident] = {'holding': False, 'established': False, 'receiving': False,
+                                       'position_after': position_after, 'parser_disabled': False,
                                        'route': route, 'sockets': [client]}
         def close_direction(sock):
             try:
@@ -360,7 +309,7 @@ class Engine:
         try:
             self.log('UPSTREAM_CONNECT_STARTED', connection=ident,
                      remote=route['remote'], remote_port=SERVER_PORT)
-            upstream = socket.create_connection((route['remote'], SERVER_PORT), timeout=10)
+            upstream = socket.create_connection((route['remote'], SERVER_PORT), timeout=UPSTREAM_CONNECT_TIMEOUT)
             upstream.settimeout(10)
             client.settimeout(10)
             for sock in (client, upstream):
@@ -372,15 +321,16 @@ class Engine:
                 self.connections[ident]['established'] = True
             self.log('CONNECTED', connection=ident)
             connected_at = time.monotonic()
-            self.reconnect_connected.set()
-            self.reconnect_deadline = None
             gate = ConnectionGate(self.state, self.positions,
-                                  lambda event, **fields: self.log(event, connection=ident, **fields))
+                                  lambda event, **fields: self.log(event, connection=ident, **fields),
+                                  position_after)
             def frame_event(event, fields):
                 self.log(event, direction='DL', connection=ident, **fields)
                 if event == 'PASS_FRAME':
                     gate.forwarded(fields['index'])
                 with self.lock:
+                    if event == 'PARSER_DISABLED':
+                        self.connections[ident]['parser_disabled'] = True
                     if event in ('HOLD_FRAME', 'HOLD_CANCELLED'):
                         self.connections[ident]['holding'] = event == 'HOLD_FRAME'
                 if event == 'HOLD_FRAME':
@@ -390,9 +340,6 @@ class Engine:
                     gate.hold_ended()
                     if gate.bypass(fields['index']):
                         self.state.region_exited()
-                elif event == 'PARSER_DISABLED':
-                    self.state.enable(False)
-                    self.send(event='error', message='当前连接的数据格式未能识别，已停止弱网。请重新连接后再试。')
             def observe_frame(fields):
                 return gate.observe(fields)
 
@@ -402,7 +349,7 @@ class Engine:
                 self.log('DL_FRAME_BYTES', direction='DL', connection=ident,
                          received_seconds=download_received_seconds, **fields)
 
-            decoder = DownstreamFilter(self.state.active, frame_event,
+            decoder = DownstreamFilter(gate.active, frame_event,
                                        frame_observer=observe_frame,
                                        raw_frame_event=download_raw_frame if self.diagnostic_log else None,
                                        bypass_frame=gate.bypass,
@@ -412,6 +359,14 @@ class Engine:
 
             def capture_download(data):
                 nonlocal download_offset, download_received_seconds
+                with self.lock:
+                    if not self.connections[ident]['receiving']:
+                        self.connections[ident]['receiving'] = True
+                        self.relay_attempts.clear()
+                        self.relay_window_end = None
+                if download_offset == 0:
+                    self.log('UPSTREAM_FIRST_DATA', connection=ident, size=len(data),
+                             wait_seconds=round(time.monotonic()-connected_at, 3))
                 offset = download_offset
                 download_offset += len(data)
                 if not self.diagnostic_log:
@@ -503,6 +458,9 @@ class Engine:
                         upload_decoder.feed(data)
                         operation = 'SERVER_SEND'
                         upstream.sendall(data)
+                        if upload_forwarded == 0:
+                            self.log('CLIENT_FIRST_DATA_FORWARDED', connection=ident, size=len(data),
+                                     wait_seconds=round(time.monotonic()-connected_at, 3))
                         upload_forwarded += len(data)
                 except OSError as error:
                     record_end(f'{operation}_ERROR', getattr(error, 'winerror', error.errno))
@@ -551,6 +509,7 @@ class Engine:
                     sock.close()
             with self.lock:
                 self.connections.pop(ident, None)
+                self.client_data_seen.discard((route['remote'], route['client_port']))
             self.log('DISCONNECTED', connection=ident, **summary)
 
     def run(self):
@@ -574,21 +533,15 @@ class Engine:
                         self.state.configure(cmd['maximum'])
                     elif kind == 'enable':
                         if cmd['enabled'] is True:
-                            self.open_network()
                             self.state.enable(True)
+                            self.open_network()
                         else:
                             self.standby()
                         self.enabled_request_id = int(cmd.get('request_id', 0))
                     elif kind == 'release_all':
-                        self.cancel_reconnect()
                         self.state.release_all()
                     elif kind == 'position':
                         self.positions.update(cmd['sample'])
-                    elif kind == 'reconnect':
-                        try:
-                            self.request_connection()
-                        except Exception as error:
-                            self.send(event='reconnect', phase='error', message=str(error))
                     elif kind == 'shutdown':
                         return
                     else:
@@ -597,19 +550,24 @@ class Engine:
                         self.log('CONTROL', **cmd)
             except socket.timeout:
                 pass
-            self.check_reconnect_timeout()
+            if not self.stop.is_set():
+                self.check_relay_timeout()
+            if self.stop.is_set():
+                break
             self.state.tick()
             now = time.monotonic()
             if now - last_status >= 0.2:
                 last_status = now
                 with self.lock:
                     holding = sum(c['holding'] for c in self.connections.values())
-                    active = len(self.connections)
-                if now - self.last_window_check >= 0.5:
-                    self.last_window_check = now
-                    self.game_paths = game_window_paths(self.target_executable)
-                self.send(event='state', active=active, holding=holding,
-                          game_window_found=bool(self.game_paths),
+                    receiving = [c for c in self.connections.values() if c['receiving']]
+                    active = len(receiving)
+                    connecting = len(self.connections) - active
+                    supported = [c for c in receiving if not c['parser_disabled']]
+                    automatic_ready = self.state.active() and any(
+                        self.positions.has_position_since(c['position_after']) for c in supported)
+                self.send(event='state', active=active, connecting=connecting, holding=holding,
+                          automatic_ready=automatic_ready, transparent_only=bool(active and not supported),
                           enabled_request_id=self.enabled_request_id, **self.state.snapshot())
 
     def cleanup_error(self, step, error):
@@ -630,17 +588,10 @@ class Engine:
             if self.closed:
                 return
             self.closed = self.closing = True
-        self.cancel_reconnect()
-        if self.reconnect_worker:
-            self.cleanup('reconnect_worker', lambda: self.reconnect_worker.join(timeout=3))
-        with self.lock:
-            block = self.reconnect_block
-        if block:
-            self.cleanup('reconnect_block', block.close)
         # Release original bytes before dismantling the relay; no cross-connection replay.
         self.state.enable(False)
         if self.redirector:
-            self.redirector.accepting_new = False
+            self.redirector.stop_accepting()
         time.sleep(0.6)
         self.stop.set()
         with self.lock:
@@ -652,6 +603,11 @@ class Engine:
                         pass
         if self.listener:
             self.cleanup('listener', self.listener.close)
+        if self.divert_worker:
+            # Keep existing routes alive through TCP close before removing
+            # redirection. New connections already bypass the relay.
+            time.sleep(0.2)
+        self.divert_stop.set()
         self.cleanup('redirector', lambda: close_divert(self.network, self.cleanup_error))
         if self.divert_worker:
             self.cleanup('receiver', lambda: self.divert_worker.join(timeout=2))

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:tf_framework/tf_framework.dart';
 import 'package:zipliner_client/app/app_preferences.dart';
 import 'package:zipliner_client/shared/formatting/coordinates.dart';
@@ -54,6 +55,26 @@ class _TargetCoordinateEditorState extends State<TargetCoordinateEditor> {
       return;
     }
     Navigator.of(context).pop((clear: false, x: x, y: y, z: z));
+  }
+
+  Future<void> _paste() async {
+    CoordinateTriple? coordinates;
+    try {
+      final clipboard = await Clipboard.getData(Clipboard.kTextPlain);
+      coordinates = parseCoordinateTriple(clipboard?.text ?? '');
+    } catch (_) {
+      if (mounted) setState(() => _error = '无法读取剪贴板');
+      return;
+    }
+    if (!mounted) return;
+    if (coordinates == null) {
+      setState(() => _error = '剪贴板里没有可识别的三轴坐标');
+      return;
+    }
+    _x.text = formatUpTo5(coordinates.x);
+    _y.text = formatUpTo5(coordinates.y);
+    _z.text = formatUpTo5(coordinates.z);
+    setState(() => _error = null);
   }
 
   @override
@@ -113,6 +134,11 @@ class _TargetCoordinateEditorState extends State<TargetCoordinateEditor> {
             alignment: WrapAlignment.end,
             spacing: 8,
             children: [
+              TfButton.secondary(
+                label: '粘贴坐标',
+                icon: Icons.content_paste,
+                onPressed: _paste,
+              ),
               if (widget.initial != null)
                 TfButton.secondary(
                   label: '清除目标',

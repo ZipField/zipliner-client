@@ -1,5 +1,6 @@
 import 'package:zipliner_client/app/app_scope.dart';
 import 'package:flutter/material.dart';
+import 'package:tf_framework/tf_framework.dart';
 
 import 'package:zipliner_client/features/accounts/presentation/account_manager_page.dart';
 
@@ -23,8 +24,26 @@ class AccountProfileCard extends StatelessWidget {
                 title: Text(accounts.title),
                 subtitle: Text(accounts.credentialSourceLabel),
                 trailing: TextButton(
-                  onPressed: () =>
-                      accounts.chooseMode(logout: accounts.isCloud),
+                  onPressed: accounts.busy
+                      ? null
+                      : () async {
+                          if (!accounts.isCloud) {
+                            await accounts.chooseMode();
+                            return;
+                          }
+                          final confirmed = await showTfConfirm(
+                            context,
+                            title: '退出 Zipliner 登录？',
+                            message: '退出会停止当前定位，并清除这个 Zipliner 账号在本机保存的直连凭据。只是想切换定位账号时，可以使用「账号管理」。',
+                            confirmLabel: '退出登录',
+                            cancelLabel: '取消',
+                          );
+                          if (confirmed &&
+                              context.mounted &&
+                              accounts.isCloud) {
+                            await accounts.chooseMode(logout: true);
+                          }
+                        },
                   child: Text(accounts.isCloud ? '退出登录' : '登录 Zipliner'),
                 ),
               ),

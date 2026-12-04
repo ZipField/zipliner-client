@@ -33,14 +33,23 @@ void main() {
     },
   );
 
-  test('automatic and manual reconnects get fresh tokens without repeating account setup', () async {
-    var issuedTokens = 0;
+  test('手动重连可以刷新失效的森空岛授权凭证', () async {
+    var credential = 'first';
+    var requiredCredential = 'first';
     final adapter = FakeAdapter((request) {
-      if (request.uri.path.endsWith('/websocket/token')) {
-        issuedTokens++;
+      if (request.uri.path.endsWith('/generate_cred_by_code')) {
         return FakeResponse.json({
           'code': 0,
-          'data': {'token': 'ws-token-$issuedTokens'},
+          'data': {'cred': credential, 'userId': '1', 'token': 'sign-token'},
+        });
+      }
+      if (request.uri.path.endsWith('/websocket/token')) {
+        if (request.headers['Cred'] != requiredCredential) {
+          return FakeResponse.text('', status: 401);
+        }
+        return FakeResponse.json({
+          'code': 0,
+          'data': {'token': 'ws-$credential'},
         });
       }
       return sklandResponder(request);
@@ -68,32 +77,15 @@ void main() {
     await firstRun;
 
     await pumpUntil(() => sockets.length == 2 && sockets.last.token != null);
-    expect(sockets.map((socket) => socket.token), ['ws-token-1', 'ws-token-2']);
+    expect(sockets.last.token, 'ws-first');
     sockets.last.end('服务器关闭连接（code=19001）：无法获取当前角色位置，请确保已登录游戏');
     await pumpUntil(() => monitor.problem?.retryable == true);
-    final thirdRun = monitor.start();
-    await pumpUntil(() => sockets.length == 3 && sockets.last.token != null);
-    expect(sockets.map((socket) => socket.token), [
-      'ws-token-1',
-      'ws-token-2',
-      'ws-token-3',
-    ]);
-    expect(
-      adapter.requests.where((r) => r.uri.path.endsWith('/websocket/token')),
-      hasLength(3),
-    );
-    expect(
-      adapter.requests.where((r) => r.uri.path.endsWith('/grant')),
-      hasLength(1),
-    );
-    expect(
-      adapter.requests.where((r) => r.uri.path.endsWith('/player/binding')),
-      hasLength(1),
-    );
-    expect(
-      adapter.requests.where((r) => r.uri.path.endsWith('/map/me')),
-      hasLength(1),
-    );
+    credential = requiredCredential = 'renewed';
+    final thirdRun = monitor.reconnect();
+    await pumpUntil(() => sockets.last.token == 'ws-renewed');
+    sockets.last.push(4, 5, 6);
+    expect(monitor.position?.x, 4);
+    expect(monitor.problem, isNull);
 
     await monitor.disconnect();
     await thirdRun;

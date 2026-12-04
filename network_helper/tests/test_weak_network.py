@@ -2,6 +2,7 @@ import unittest
 import sys
 
 from frame_stream import DownstreamFilter
+from coordinate_gate import ConnectionGate, PositionEvidence
 from weak_state import WeakState
 
 
@@ -21,6 +22,25 @@ class WeakNetworkTests(unittest.TestCase):
             if kind == 'HOLD_FRAME':
                 self.state.hold_started()
         return DownstreamFilter(self.state.active, event)
+
+    def test_forward_until_current_coordinates_and_resume_when_lost(self):
+        self.state.enable(True)
+        evidence = PositionEvidence()
+        gate = ConnectionGate(self.state, evidence, lambda *args, **fields: None,
+                              position_after=200)
+        decoder = DownstreamFilter(gate.active, lambda *args: None)
+        sample = {'valid': True, 'map': 'map01', 'level': 'map01_lv001',
+                  'role': 'role', 'x': 0, 'y': 0, 'z': 0, 'observed_at_ms': 100}
+        incoming = frame(17, 4)
+        self.assertEqual(decoder.feed(incoming), incoming)
+        evidence.update(sample)
+        self.assertEqual(decoder.feed(incoming), incoming)
+        evidence.update(dict(sample, observed_at_ms=201))
+        self.assertEqual(decoder.feed(incoming), b'')
+        self.assertTrue(decoder.holding)
+        evidence.update({'valid': False})
+        self.assertEqual(decoder.tick(), incoming)
+        self.assertFalse(decoder.holding)
 
     def test_auto_snapshot_releases_entire_backlog_but_not_new_arrivals(self):
         self.state.enable(True)
@@ -120,6 +140,30 @@ class WeakNetworkTests(unittest.TestCase):
 
 @unittest.skipUnless(sys.platform == 'win32', 'Windows network helper')
 class RelaySummaryTests(unittest.TestCase):
+    def test_retry_uses_its_own_deadline_without_extending_retransmissions(self):
+        from unittest.mock import patch
+        from engine import Engine
+
+        engine = Engine(None)
+        engine.state.enable(True)
+        first = ('server', 1001)
+        retry = ('server', 1002)
+        with (
+            patch('engine.time.monotonic', return_value=20) as clock,
+            patch.object(engine, 'fail_open') as fail_open,
+        ):
+            engine.arm_relay_timeout(first)
+            clock.return_value = 24
+            engine.arm_relay_timeout(retry)
+            clock.return_value = 25
+            engine.check_relay_timeout()
+            fail_open.assert_not_called()
+            clock.return_value = 27
+            engine.arm_relay_timeout(retry)
+            clock.return_value = 29
+            engine.check_relay_timeout()
+            fail_open.assert_called()
+
     def test_disconnect_reports_first_eof_and_frame_progress(self):
         from concurrent.futures import ThreadPoolExecutor
         from contextlib import ExitStack

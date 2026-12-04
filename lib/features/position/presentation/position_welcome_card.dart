@@ -4,7 +4,9 @@ import 'package:tf_framework/tf_framework.dart';
 import 'package:zipliner_client/features/settings/presentation/help_page.dart';
 
 class PositionWelcomeCard extends StatelessWidget {
-  const PositionWelcomeCard({super.key});
+  const PositionWelcomeCard({super.key, this.cloud = false});
+
+  final bool cloud;
 
   @override
   Widget build(BuildContext context) {
@@ -40,7 +42,7 @@ class PositionWelcomeCard extends StatelessWidget {
         spacing: 12,
         children: [
           Text('欢迎使用Zipliner Client', style: theme.textTheme.titleMedium),
-          step(1, '登录森空岛账号', '推荐用森空岛 App 扫码，国际服选 SKPort。'),
+          step(1, cloud ? '绑定游戏账号' : '登录森空岛账号', '推荐用森空岛 App 扫码，国际服选 SKPort。'),
           step(2, '打开位置同步', '工具会检测并提示你一键开启，也可以在森空岛地图工具右下角打开。'),
           step(3, '进入游戏', '登录对应角色后坐标会自动显示，断线会自动重连。'),
           Wrap(
@@ -48,7 +50,7 @@ class PositionWelcomeCard extends StatelessWidget {
             runSpacing: 8,
             children: [
               TfButton(
-                label: '登录森空岛账号',
+                label: cloud ? '绑定游戏账号' : '登录森空岛账号',
                 icon: Icons.login,
                 onPressed: () => addPositionAccount(context),
               ),

@@ -249,6 +249,22 @@ class _OverlayViewState extends State<OverlayView> {
             ),
           ],
         ],
+        if (overlay.showCoordinates && overlay.seamReadout.isNotEmpty) ...[
+          const SizedBox(height: 6),
+          for (final line in overlay.seamReadout)
+            SizedBox(
+              height: 15,
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  line,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: small.copyWith(fontSize: 11),
+                ),
+              ),
+            ),
+        ],
         if (weakText != null) ...[
           if (overlay.showCoordinates) const SizedBox(height: 6),
           Text(

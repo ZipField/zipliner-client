@@ -164,6 +164,10 @@ class Redirector:
         with self.lock:
             self.accepting_new = True
 
+    def stop_accepting(self):
+        with self.lock:
+            self.accepting_new = False
+
     def rewrite(self, packet):
         if not packet.ipv4 or not packet.tcp or not packet.is_outbound:
             return False

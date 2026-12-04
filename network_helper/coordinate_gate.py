@@ -42,6 +42,11 @@ class PositionEvidence:
                 return None
             return sample.copy()
 
+    def has_position_since(self, observed_at_ms):
+        with self.lock:
+            return (self.latest is not None and self.latest.get('valid') is True
+                    and self.latest['observed_at_ms'] >= observed_at_ms)
+
     def confirms(self, pending):
         baseline = pending['baseline']
         if baseline is None:
@@ -68,8 +73,9 @@ class PositionEvidence:
 
 
 class ConnectionGate:
-    def __init__(self, state, evidence, log):
+    def __init__(self, state, evidence, log, position_after):
         self.state, self.evidence, self.log = state, evidence, log
+        self.position_after = position_after
         self.lock = threading.RLock()
         self.menu_tokens = deque()
         self.bypassed = set()
@@ -81,10 +87,13 @@ class ConnectionGate:
         self.revision = state.revision()
         self.generation = state.snapshot()['generation']
 
+    def active(self):
+        return self.state.active() and self.evidence.has_position_since(self.position_after)
+
     def upload_frame(self, fields):
         with self.lock:
             self.sync()
-            if fields['length_field'] == 2 and self.state.active():
+            if fields['length_field'] == 2 and self.active():
                 self.menu_tokens.append((time.monotonic(), fields['index']))
                 self.log('MENU_REQUEST', index=fields['index'], valid_seconds=1)
 
@@ -94,7 +103,7 @@ class ConnectionGate:
 
     def _observe(self, fields):
         self.sync()
-        if not self.state.active():
+        if not self.active():
             return False
         # Match validated frames, never recv chunks or byte patterns inside a
         # payload. The run can span reads but must be adjacent in this stream.
@@ -141,13 +150,14 @@ class ConnectionGate:
         revision = self.state.revision()
         snapshot = self.state.snapshot()
         generation = snapshot['generation']
-        if revision != self.revision or generation != self.generation or not snapshot['enabled']:
+        active = self.active()
+        if revision != self.revision or generation != self.generation or not active:
             self.pending.clear()
             self.hold_watch = None
             self.sequence_header = None
             self.sequence_count = 0
             self.sequence_index = 0
-            if generation != self.generation or not snapshot['enabled']:
+            if generation != self.generation or not active:
                 with self.lock:
                     self.menu_tokens.clear()
                     self.bypassed.clear()
@@ -161,7 +171,7 @@ class ConnectionGate:
     def hold_started(self, fields):
         with self.lock:
             self.sync()
-            if not self.state.active():
+            if not self.active():
                 return
             started = time.monotonic()
             wall_ms = time.time()*1000

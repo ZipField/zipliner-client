@@ -31,6 +31,9 @@ class WeakHotkey {
   bool sameChord(WeakHotkey other) =>
       key == other.key && modifiers == other.modifiers;
 
+  // The coordinate window listens for the physical key even with modifiers.
+  bool overlapsSingleKey(PhysicalKeyboardKey other) => key == other;
+
   static WeakHotkey decode(String? value, WeakHotkey fallback) {
     final parts = value?.split('|');
     if (parts == null || parts.length < 3) return fallback;
