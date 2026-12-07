@@ -42,10 +42,9 @@ class PositionEvidence:
                 return None
             return sample.copy()
 
-    def has_position_since(self, observed_at_ms):
+    def has_valid_position(self):
         with self.lock:
-            return (self.latest is not None and self.latest.get('valid') is True
-                    and self.latest['observed_at_ms'] >= observed_at_ms)
+            return self.latest is not None and self.latest.get('valid') is True
 
     def confirms(self, pending):
         baseline = pending['baseline']
@@ -73,9 +72,8 @@ class PositionEvidence:
 
 
 class ConnectionGate:
-    def __init__(self, state, evidence, log, position_after):
+    def __init__(self, state, evidence, log):
         self.state, self.evidence, self.log = state, evidence, log
-        self.position_after = position_after
         self.lock = threading.RLock()
         self.menu_tokens = deque()
         self.bypassed = set()
@@ -88,7 +86,7 @@ class ConnectionGate:
         self.generation = state.snapshot()['generation']
 
     def active(self):
-        return self.state.active() and self.evidence.has_position_since(self.position_after)
+        return self.state.active() and self.evidence.has_valid_position()
 
     def upload_frame(self, fields):
         with self.lock:

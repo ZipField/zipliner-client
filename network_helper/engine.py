@@ -280,7 +280,6 @@ class Engine:
         upstream = None
         ended = threading.Event()
         summary = {}
-        position_after = time.time() * 1000
         with self.lock:
             # A disable can retire a route between accept() and this worker.
             if self.redirector.original((route['remote'], route['client_port'])) is None:
@@ -289,7 +288,7 @@ class Engine:
             self.next_id += 1
             ident = self.next_id
             self.connections[ident] = {'holding': False, 'established': False, 'receiving': False,
-                                       'position_after': position_after, 'parser_disabled': False,
+                                       'parser_disabled': False,
                                        'route': route, 'sockets': [client]}
         def close_direction(sock):
             try:
@@ -322,8 +321,7 @@ class Engine:
             self.log('CONNECTED', connection=ident)
             connected_at = time.monotonic()
             gate = ConnectionGate(self.state, self.positions,
-                                  lambda event, **fields: self.log(event, connection=ident, **fields),
-                                  position_after)
+                                  lambda event, **fields: self.log(event, connection=ident, **fields))
             def frame_event(event, fields):
                 self.log(event, direction='DL', connection=ident, **fields)
                 if event == 'PASS_FRAME':
@@ -563,9 +561,10 @@ class Engine:
                     receiving = [c for c in self.connections.values() if c['receiving']]
                     active = len(receiving)
                     connecting = len(self.connections) - active
-                    supported = [c for c in receiving if not c['parser_disabled']]
-                    automatic_ready = self.state.active() and any(
-                        self.positions.has_position_since(c['position_after']) for c in supported)
+                    supported = any(not c['parser_disabled'] for c in receiving)
+                    automatic_ready = (
+                        self.state.active() and supported and self.positions.has_valid_position()
+                    )
                 self.send(event='state', active=active, connecting=connecting, holding=holding,
                           automatic_ready=automatic_ready, transparent_only=bool(active and not supported),
                           enabled_request_id=self.enabled_request_id, **self.state.snapshot())

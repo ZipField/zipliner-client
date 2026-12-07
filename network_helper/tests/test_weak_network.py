@@ -23,24 +23,33 @@ class WeakNetworkTests(unittest.TestCase):
                 self.state.hold_started()
         return DownstreamFilter(self.state.active, event)
 
-    def test_forward_until_current_coordinates_and_resume_when_lost(self):
+    def test_reconnect_after_release_without_waiting_for_another_position(self):
+        self.state.configure(10)
         self.state.enable(True)
         evidence = PositionEvidence()
-        gate = ConnectionGate(self.state, evidence, lambda *args, **fields: None,
-                              position_after=200)
-        decoder = DownstreamFilter(gate.active, lambda *args: None)
+        gate = ConnectionGate(self.state, evidence, lambda *args, **fields: None)
+        decoder = DownstreamFilter(gate.active, lambda *args: None, clock=self.state.clock)
         sample = {'valid': True, 'map': 'map01', 'level': 'map01_lv001',
                   'role': 'role', 'x': 0, 'y': 0, 'z': 0, 'observed_at_ms': 100}
         incoming = frame(17, 4)
         self.assertEqual(decoder.feed(incoming), incoming)
         evidence.update(sample)
-        self.assertEqual(decoder.feed(incoming), incoming)
-        evidence.update(dict(sample, observed_at_ms=201))
         self.assertEqual(decoder.feed(incoming), b'')
         self.assertTrue(decoder.holding)
+        self.state.hold_started()
+        self.now = 10
+        self.state.tick()
+        self.assertEqual(self.state.revision(), 1)
+        self.assertEqual(decoder.forward_snapshot(), incoming)
+
+        reconnected_gate = ConnectionGate(self.state, evidence, lambda *args, **fields: None)
+        reconnected = DownstreamFilter(reconnected_gate.active, lambda *args: None)
+        self.assertEqual(reconnected.feed(incoming), b'')
+        self.assertTrue(reconnected.holding)
+
         evidence.update({'valid': False})
-        self.assertEqual(decoder.tick(), incoming)
-        self.assertFalse(decoder.holding)
+        self.assertEqual(reconnected.tick(), incoming)
+        self.assertFalse(reconnected.holding)
 
     def test_auto_snapshot_releases_entire_backlog_but_not_new_arrivals(self):
         self.state.enable(True)
