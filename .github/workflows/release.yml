@@ -59,7 +59,15 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
+      - name: Locate unzip for Flutter setup
+        shell: pwsh
+        # 构建机镜像 20261207 起不再自带 unzip，安装 Flutter 的脚本解压时要用；Git for Windows 自带一份。
+        run: >
+          Add-Content $env:GITHUB_ENV
+          "PATH_WITH_UNZIP=$env:PATH;C:\Program Files\Git\usr\bin"
       - uses: subosito/flutter-action@v2
+        env:
+          PATH: ${{ env.PATH_WITH_UNZIP }}
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
