@@ -14,6 +14,7 @@ import 'package:zipliner_client/platform/desktop/game_window_locator.dart';
 import 'package:zipliner_client/features/weak_network/weak_network_controller.dart';
 import 'package:zipliner_client/features/weak_network/region_position_link.dart';
 import 'package:zipliner_client/features/position/application/position_monitor.dart';
+import 'package:zipliner_client/features/position/connections/local_coordinate_relay.dart';
 import 'package:zipliner_client/features/maps/application/map_names.dart';
 import 'package:zipliner_client/app/app_preferences.dart';
 import 'package:zipliner_client/features/accounts/storage/token_store.dart';
@@ -36,6 +37,7 @@ class AppServices {
     required this.skland,
     required this.tokens,
     required this.monitor,
+    required this.relay,
     required this.updates,
     required this.dataDirectory,
     this.overlay,
@@ -93,7 +95,7 @@ class AppServices {
       targetExecutable: () => prefs.get(AppPreferences.gameExecutable),
     );
     api.onUnauthorized = (_) => accounts.sessionExpired();
-    final monitor = _monitor(
+    final (monitor, relay) = _monitor(
       prefs,
       skland,
       tokens,
@@ -110,6 +112,7 @@ class AppServices {
       skland: skland,
       tokens: tokens,
       monitor: monitor,
+      relay: relay,
       updates: UpdateChecker(),
       dataDirectory: dataDirectory,
       overlay: DesktopOverlay.isSupported
@@ -137,6 +140,12 @@ class AppServices {
     final skland = SklandClient(dio: sklandDio);
     final repository = TokenRepository(MemoryTokenStore(tokens));
     final dataDirectory = Directory.systemTemp.path;
+    final (monitor, relay) = _monitor(
+      prefs,
+      skland,
+      repository,
+      socketFactory: socketFactory,
+    );
     return AppServices(
       preferences: prefs,
       client: ApiClient(
@@ -146,18 +155,14 @@ class AppServices {
       ),
       skland: skland,
       tokens: repository,
-      monitor: _monitor(
-        prefs,
-        skland,
-        repository,
-        socketFactory: socketFactory,
-      ),
+      monitor: monitor,
+      relay: relay,
       updates: UpdateChecker(currentVersion: 'dev'),
       dataDirectory: dataDirectory,
     );
   }
 
-  static PositionMonitor _monitor(
+  static (PositionMonitor, LocalCoordinateRelay) _monitor(
     TfPreferencesController prefs,
     SklandClient skland,
     TokenRepository tokens, {
@@ -167,18 +172,27 @@ class AppServices {
     String Function()? gameWindowName,
   }) {
     final selected = prefs.get(AppPreferences.selectedRole);
-    return PositionMonitor(
+    final relay = LocalCoordinateRelay(prefs.get(AppPreferences.relayPort));
+    final monitor = PositionMonitor(
         client: skland,
         tokens: tokens,
         accounts: accounts,
         gameWindowPresent: gameWindowPresent,
         gameWindowName: gameWindowName,
+        relay: relay,
         socketFactory: socketFactory,
         selectedRoleKey: selected.isEmpty ? null : selected,
       )
       ..onRoleSelected = (key) {
         if (accounts == null) prefs.set(AppPreferences.selectedRole, key);
       };
+    relay
+      ..attach(monitor, () => monitor.position != null)
+      ..configure(
+        enabled: prefs.get(AppPreferences.relayEnabled),
+        port: relay.port,
+      );
+    return (monitor, relay);
   }
 
   /// 桌面端使用“文档/Zipliner”，Android 使用应用私有目录。
@@ -200,6 +214,7 @@ class AppServices {
   final SklandClient skland;
   final TokenRepository tokens;
   final PositionMonitor monitor;
+  final LocalCoordinateRelay relay;
   final UpdateChecker updates;
   final String dataDirectory;
   final DesktopOverlay? overlay;
@@ -210,6 +225,7 @@ class AppServices {
     _regionPositionLink.dispose();
     mapNames.dispose();
     overlay?.dispose();
+    relay.dispose();
     seam.dispose();
     monitor.dispose();
     weakNetwork.dispose();

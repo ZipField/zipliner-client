@@ -137,4 +137,43 @@ void main() {
     await tester.pump(const Duration(seconds: 20));
     expect(transport.requests, 1);
   });
+
+  testWidgets('只把坐标消息的原文交给 onPositionMessage', (tester) async {
+    final transport = _Socket();
+    final raw = <String>[];
+    final socket = PositionSocket(connector: (_, _) async => transport);
+    unawaited(
+      socket.run(
+        websocketToken: 'test',
+        role: const RoleBinding(serverId: '1', roleId: '42'),
+        region: SklandRegion.skland,
+        onPosition: (_, _, _) {},
+        onPositionMessage: raw.add,
+      ),
+    );
+    await tester.pump();
+    transport.receive(WsMessageType.authAck);
+    transport.receive(WsMessageType.position, {
+      'pos': {'x': 1, 'y': 2, 'z': 3},
+    });
+    transport.receive(WsMessageType.heartbeatAck);
+    await tester.pump();
+    expect(raw, hasLength(1));
+    expect(jsonDecode(raw.single), {
+      'type': WsMessageType.position,
+      'data': {
+        'pos': {'x': 1, 'y': 2, 'z': 3},
+      },
+    });
+    var closed = false;
+    unawaited(socket.close().then((_) => closed = true));
+    await tester.pump();
+    await tester.runAsync(() async {
+      await Future<void>.delayed(Duration.zero);
+    });
+    for (var i = 0; i < 20 && !closed; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(closed, isTrue);
+  });
 }

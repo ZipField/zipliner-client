@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:tf_framework/tf_framework.dart';
 import 'package:zipliner_client/features/overlay/desktop_overlay.dart';
+import 'package:zipliner_client/features/position/connections/local_coordinate_relay.dart';
 import 'package:zipliner_client/platform/desktop/game_window_picker.dart';
 import 'package:zipliner_client/features/overlay/follow_placement.dart';
 import 'package:zipliner_client/app/app_preferences.dart';
@@ -15,6 +16,7 @@ import 'package:zipliner_client/shared/formatting/coordinates.dart';
 
 import 'target_coordinate_editor.dart';
 import 'hotkey_capture.dart';
+import 'local_relay_editor.dart';
 
 class OverlaySection extends StatelessWidget {
   const OverlaySection({super.key, required this.overlay, required this.prefs});
@@ -114,6 +116,30 @@ class OverlaySection extends StatelessWidget {
     await overlay.refresh();
   }
 
+  Future<void> _editRelay(BuildContext context) async {
+    final relay = AppScope.of(context).relay;
+    final result = await showTfDialog<({bool enabled, int port})>(
+      context,
+      title: '本地坐标转发',
+      content: LocalRelayEditor(
+        enabled: prefs.get(AppPreferences.relayEnabled),
+        port: prefs.get(AppPreferences.relayPort),
+      ),
+      actions: const [TfDialogAction(label: '取消')],
+    );
+    if (result == null || !context.mounted) return;
+    await prefs.set(AppPreferences.relayEnabled, result.enabled);
+    await prefs.set(AppPreferences.relayPort, result.port);
+    relay.configure(enabled: result.enabled, port: result.port);
+  }
+
+  String _relaySubtitle(LocalCoordinateRelay relay) => switch (relay.status) {
+    RelayStatus.off => '未开启；开启后本机其他工具可以获取坐标',
+    RelayStatus.portInUse => '端口 ${relay.port} 已被其他程序占用，其他工具暂时连不上',
+    RelayStatus.failed => '无法使用端口 ${relay.port}，其他工具暂时连不上',
+    RelayStatus.waiting || RelayStatus.listening => relay.address,
+  };
+
   @override
   Widget build(BuildContext context) {
     final hotkey = AppPreferences.hotkeyOf(prefs);
@@ -183,6 +209,15 @@ class OverlaySection extends StatelessWidget {
           trailing: TfButton.secondary(
             label: target == null ? '设置' : '修改',
             onPressed: () => _editTarget(context),
+          ),
+        ),
+        TfListTile(
+          leading: const Icon(Icons.hub_outlined),
+          title: const Text('本地坐标转发'),
+          subtitle: Text(_relaySubtitle(AppScope.of(context).relay)),
+          trailing: TfButton.secondary(
+            label: '设置',
+            onPressed: () => _editRelay(context),
           ),
         ),
         TfListTile(

@@ -90,6 +90,7 @@ void main() {
       skland: base.skland,
       tokens: base.tokens,
       monitor: base.monitor,
+      relay: base.relay,
       updates: updates,
       overlay: overlay,
       dataDirectory: base.dataDirectory,

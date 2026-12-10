@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:tf_framework/tf_framework.dart';
 
 import 'package:zipliner_client/features/overlay/follow_placement.dart';
+import 'package:zipliner_client/features/position/connections/local_coordinate_relay.dart';
 
 typedef TargetCoordinate = ({double x, double y, double z});
 
@@ -37,6 +38,18 @@ abstract final class AppPreferences {
     'position.selectedRole',
     defaultValue: '',
   );
+
+  /// 桌面端：在本机开放 WebSocket，把官方坐标消息原样转给其他工具。
+  static const relayEnabled = TfPreferenceKey<bool>(
+    'position.relay.enabled',
+    defaultValue: false,
+  );
+  static const relayPort = TfPreferenceKey<int>(
+    'position.relay.port',
+    defaultValue: LocalCoordinateRelay.defaultPort,
+    validator: _validRelayPort,
+  );
+  static bool _validRelayPort(int value) => value >= 1024 && value <= 65535;
 
   /// Android：连接期间保持屏幕常亮，方便把手机当副屏看坐标。
   static const keepScreenOn = TfPreferenceKey<bool>(

@@ -67,11 +67,20 @@ FakeResponse sklandResponder(RequestOptions request, {bool agreed = true}) {
 class FakeSocket extends PositionSocket {
   final _done = Completer<String?>();
   PositionCallback? _onPosition;
+  void Function(String raw)? _onPositionMessage;
   String? token;
   RoleBinding? role;
 
-  void push(double x, double y, double z, {String? mapId = 'map01'}) =>
-      _onPosition?.call(PositionSnapshot(x, y, z), mapId, null);
+  void push(
+    double x,
+    double y,
+    double z, {
+    String? mapId = 'map01',
+    String? raw,
+  }) {
+    _onPosition?.call(PositionSnapshot(x, y, z), mapId, null);
+    if (raw != null) _onPositionMessage?.call(raw);
+  }
 
   void end(String reason) => _done.complete(reason);
 
@@ -82,11 +91,13 @@ class FakeSocket extends PositionSocket {
     required SklandRegion region,
     required PositionCallback onPosition,
     void Function()? onSubscribed,
+    void Function(String raw)? onPositionMessage,
     String? language,
   }) {
     token = websocketToken;
     this.role = role;
     _onPosition = onPosition;
+    _onPositionMessage = onPositionMessage;
     onSubscribed?.call();
     return _done.future;
   }

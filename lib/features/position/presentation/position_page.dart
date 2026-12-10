@@ -26,6 +26,7 @@ class PositionPage extends StatelessWidget {
         services.monitor,
         ?services.accounts,
         services.mapNames,
+        services.relay,
         prefs,
         services.updates,
         ?overlay,

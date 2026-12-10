@@ -9,6 +9,7 @@ import 'package:zipliner_client/shared/logging/app_log.dart';
 import 'package:zipliner_client/shared/http/api_exception.dart';
 import 'package:zipliner_client/features/accounts/application/client_accounts.dart';
 import 'package:zipliner_client/features/position/connections/desktop_position_publisher.dart';
+import 'package:zipliner_client/features/position/connections/local_coordinate_relay.dart';
 
 import 'direct_account_sessions.dart';
 
@@ -27,6 +28,7 @@ class PositionMonitor extends ChangeNotifier {
     this.accounts,
     this.gameWindowPresent,
     this.gameWindowName,
+    this.relay,
     this.retryDelays = defaultRetryDelays,
   }) : _socketFactory = socketFactory ?? PositionSocket.new;
 
@@ -42,6 +44,7 @@ class PositionMonitor extends ChangeNotifier {
   final SklandClient client;
   final TokenRepository tokens;
   final ClientAccounts? accounts;
+  final LocalCoordinateRelay? relay;
   final bool Function()? gameWindowPresent;
   final String Function()? gameWindowName;
   String get _openGamePrompt =>
@@ -300,6 +303,7 @@ class PositionMonitor extends ChangeNotifier {
         onPosition: (p, map, level) {
           _acceptPosition(run, p, map, level, DateTime.now());
         },
+        onPositionMessage: relay?.offer,
       );
       if (run == _runId && reason != null) {
         failure = reason;

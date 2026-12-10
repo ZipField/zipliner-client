@@ -125,6 +125,7 @@ class PositionSocket {
     required SklandRegion region,
     required PositionCallback onPosition,
     void Function()? onSubscribed,
+    void Function(String raw)? onPositionMessage,
     String? language,
   }) async {
     _cancelled = false;
@@ -182,6 +183,7 @@ class PositionSocket {
           positionTimer?.cancel();
           positionTimer = null;
           onPosition(message.position!, message.mapId, message.levelId);
+          onPositionMessage?.call(event);
           heartbeat ??= Timer.periodic(heartbeatInterval, (_) {
             try {
               socket.add(_message(WsMessageType.heartbeat, const {}));

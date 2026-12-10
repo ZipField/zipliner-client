@@ -30,7 +30,7 @@ lib/
         login/                登录页面与扫码、验证码、SKPort 表单
     position/
       models/                 连接状态、错误解释
-      connections/            独立的网站坐标上传连接
+      connections/            网站坐标上传连接、本机坐标转发服务
       application/            定位连接、角色选择、重连、接收时序统计
       presentation/           坐标主页、状态、读数及账号操作入口
     overlay/                  悬浮窗控制、子进程通信、跟随布局、显示及设置界面
@@ -51,6 +51,7 @@ lib/
 - `AppServices` 是组合根，负责创建服务、连接跨功能事件并持有资源。界面通过 `AppScope.of(context)` 获取依赖。HTTP、协议和算法实现不应反向导入界面或导航。
 - `PositionMonitor` 负责定位连接、角色选择、坐标接收和断线恢复。
 - `DirectAccountSessions` 复用应用会话内成功的账号初始化结果。`DesktopPositionPublisher` 只处理网站订阅通知和坐标上传，不拥有官方定位连接；后台异常不关闭本机直连。
+- `LocalCoordinateRelay` 把 `PositionSocket` 收到的坐标消息原文转给连接本机端口的下游工具，由 `PositionMonitor` 持有的连接驱动：收到第一条坐标才开始监听，连接结束后停止并断开下游。它不解析也不改写消息。偏好键为 `position.relay.enabled` 和 `position.relay.port`。
 - 登录页面返回 `LoginResult` 或云端绑定成功结果。新增、重新登录和账号管理跳转由外层动作负责；账号列表与登录页面不互相导航导入。
 - 多个功能共用的内容才放 `shared`。业务类不能因为“可能被复用”就被塞入通用工具目录。
 
