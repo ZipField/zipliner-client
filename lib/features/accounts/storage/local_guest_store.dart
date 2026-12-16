@@ -1,19 +1,27 @@
-import 'dart:convert';
+﻿import 'dart:convert';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'package:zipliner_client/features/accounts/storage/token_store.dart';
+import 'package:zipliner_client/l10n/app_strings.dart';
 
 /// A complete guest profile is committed in one secure-storage value. The old
 /// token key is a read-only rollback copy and is never deleted by migration.
 class LocalGuestStore implements TokenStore {
-  LocalGuestStore({FlutterSecureStorage? storage, this.legacySelectedRole = ''})
-    : _storage = storage ?? const FlutterSecureStorage();
+  LocalGuestStore({
+    FlutterSecureStorage? storage,
+    this.legacySelectedRole = '',
+    AppStrings? strings,
+  }) : _storage = storage ?? const FlutterSecureStorage(),
+       strings = strings ?? const AppStringsZh();
 
   static const profileKey = 'zipliner.profiles.local-guest.v1';
   static const legacyKey = 'zipliner.skland.tokens';
   final FlutterSecureStorage _storage;
   final String legacySelectedRole;
+
+  /// 当前语言文案；语言偏好变化时由 [AppServices] 更新。
+  AppStrings strings;
   Future<void>? _initializing;
   Future<void> _writes = Future.value();
   bool migratedExistingUser = false;
@@ -30,14 +38,14 @@ class LocalGuestStore implements TokenStore {
         data['schema'] != 1 ||
         data['id'] != 'local-guest' ||
         data['tokens'] is! List) {
-      throw const FormatException('本地游客档案格式不正确，旧凭据未被删除。');
+      throw FormatException(strings.guestProfileCorrupted);
     }
     for (final item in data['tokens'] as List) {
       if (item is! Map ||
           item['id'] is! String ||
           item['token'] is! String ||
           (item['token'] as String).isEmpty) {
-        throw const FormatException('本地游客凭据校验失败，旧凭据未被删除。');
+        throw FormatException(strings.guestCredentialInvalid);
       }
     }
     return data;
@@ -55,10 +63,10 @@ class LocalGuestStore implements TokenStore {
     if (old != null && old.isNotEmpty) {
       final values = jsonDecode(old);
       if (values is! List) {
-        throw const FormatException('旧账号数据无法读取，迁移已停止，未覆盖凭据。');
+        throw FormatException(strings.legacyDataUnreadable);
       }
       for (final value in values) {
-        if (value is! Map) throw const FormatException('旧账号数据校验失败，迁移已停止。');
+        if (value is! Map) throw FormatException(strings.legacyDataInvalid);
         final token = StoredToken.fromJson(value.cast<String, dynamic>());
         // Matches the old store's definition of a usable credential.
         if (token.token.trim().isNotEmpty) tokens.add(token);
@@ -76,14 +84,14 @@ class LocalGuestStore implements TokenStore {
     await _storage.write(key: profileKey, value: encoded);
     final verified = await _storage.read(key: profileKey);
     if (verified == null || jsonEncode(_decode(verified)) != encoded) {
-      throw const FormatException('本地账号迁移写入未能确认，请重试；旧凭据仍保留。');
+      throw FormatException(strings.migrationUnconfirmed);
     }
     migratedExistingUser = tokens.isNotEmpty;
   }
 
   Future<Map<String, dynamic>> _read() async {
     final raw = await _storage.read(key: profileKey);
-    if (raw == null) throw const FormatException('本地游客档案丢失，请勿清除应用数据。');
+    if (raw == null) throw FormatException(strings.guestProfileMissing);
     return _decode(raw);
   }
 
@@ -95,7 +103,7 @@ class LocalGuestStore implements TokenStore {
       final encoded = jsonEncode(data);
       await _storage.write(key: profileKey, value: encoded);
       if (await _storage.read(key: profileKey) != encoded) {
-        throw const FormatException('本地档案保存未能确认，请重试。');
+        throw FormatException(strings.localSaveUnconfirmed);
       }
     });
     _writes = operation.catchError((Object _) {});
@@ -172,7 +180,7 @@ class LocalGuestStore implements TokenStore {
 
   Future<void> setDefaultAccount(String id) => _update((data) {
     if (!(data['tokens'] as List).any((t) => t['id'] == id)) {
-      throw const FormatException('本机账号不存在');
+      throw FormatException(strings.localAccountMissing);
     }
     final defaults = Map<String, dynamic>.from(
       data['defaultRoles'] as Map? ?? {},

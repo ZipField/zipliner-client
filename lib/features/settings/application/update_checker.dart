@@ -5,6 +5,8 @@ import 'package:flutter/foundation.dart';
 
 import 'package:zipliner_client/app/app_info.dart';
 import 'package:zipliner_client/shared/logging/app_log.dart';
+import 'package:zipliner_client/l10n/app_locale.dart';
+import 'package:zipliner_client/l10n/app_strings.dart';
 
 class UpdateInfo {
   const UpdateInfo({
@@ -21,20 +23,31 @@ class UpdateInfo {
 }
 
 /// 查询 GitHub 上的最新 Release，有新版本时提示用户下载。
-class UpdateChecker extends ChangeNotifier {
-  UpdateChecker({Dio? dio, this.currentVersion = AppInfo.version})
-    : _dio =
-          dio ??
-          Dio(
-            BaseOptions(
-              connectTimeout: const Duration(seconds: 10),
-              receiveTimeout: const Duration(seconds: 10),
-              validateStatus: (_) => true,
-            ),
-          );
+class UpdateChecker extends ChangeNotifier with LocaleAware {
+  UpdateChecker({
+    Dio? dio,
+    this.currentVersion = AppInfo.version,
+    AppStrings? strings,
+    AppLocale? locale,
+  }) : strings = strings ?? locale?.strings ?? const AppStringsZh(),
+       _dio =
+           dio ??
+           Dio(
+             BaseOptions(
+               connectTimeout: const Duration(seconds: 10),
+               receiveTimeout: const Duration(seconds: 10),
+               validateStatus: (_) => true,
+             ),
+           ) {
+    subscribeLocale(locale);
+  }
 
   final Dio _dio;
   final String currentVersion;
+
+  /// 当前语言文案；订阅统一文案状态后跟随语言偏好变化。
+  @override
+  AppStrings strings;
 
   UpdateInfo? available;
   bool checking = false;
@@ -78,15 +91,15 @@ class UpdateChecker extends ChangeNotifier {
       if (_disposed) return null;
       if (response.statusCode != 200 || data == null) {
         lastResult = response.statusCode == 404
-            ? '还没有发布版本'
-            : '检查更新失败（${response.statusCode}）';
+            ? strings.checkerNoReleases
+            : strings.checkerCheckFailedWithStatus(response.statusCode ?? 0);
         return null;
       }
       final tag = data['tag_name']?.toString() ?? '';
       if (data['draft'] == true ||
           data['prerelease'] == true ||
           _parse(tag) == null) {
-        lastResult = '没有可用的正式版本';
+        lastResult = strings.checkerNoStable;
         available = null;
         return null;
       }
@@ -98,15 +111,15 @@ class UpdateChecker extends ChangeNotifier {
           notes: data['body']?.toString(),
           downloads: _platformDownloads(data['assets']),
         );
-        lastResult = '发现新版本 $tag';
+        lastResult = strings.checkerNewVersion(tag);
         AppLog.instance.info('发现新版本 $tag（当前 $currentVersion）');
       } else {
         available = null;
-        lastResult = '已是最新版本（$currentVersion）';
+        lastResult = strings.upToDateWithVersion(currentVersion);
       }
       return available;
     } catch (_) {
-      lastResult = '检查更新失败，请检查网络';
+      lastResult = strings.checkerCheckFailedNetwork;
       return null;
     } finally {
       checking = false;

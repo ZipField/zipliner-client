@@ -1,11 +1,13 @@
 import 'package:zipliner_client/integrations/skland/skland_models.dart';
+import 'package:zipliner_client/l10n/app_strings.dart';
 
 class ZiplinerIdentity {
   ZiplinerIdentity(this.data);
   final Map<String, dynamic> data;
   String get id => data['accountId'] as String;
-  String get name =>
-      (data['displayName'] ?? data['handle'] ?? 'Zipliner 账号').toString();
+
+  /// 服务端缺失 displayName 与 handle 时为空串，由界面回退到本地化名称。
+  String get name => (data['displayName'] ?? data['handle'] ?? '').toString();
 }
 
 class CloudGameAccount {
@@ -29,10 +31,11 @@ class CloudGameRole {
   String get name => (data['nickname'] ?? roleId).toString();
   bool get isDefault => data['isDefault'] == true;
   String get key => '$accountId:$serverId:$roleId';
-  RoleSession session(SklandRegion region) => RoleSession(
+  RoleSession session(SklandRegion region, AppStrings strings) => RoleSession(
     tokenId: accountId,
     region: region,
     binding: RoleBinding(serverId: serverId, roleId: roleId, nickname: name),
     gameAccountId: accountId,
+    strings: strings,
   );
 }

@@ -2,12 +2,25 @@ import 'package:zipliner_client/features/accounts/application/client_accounts.da
 import 'package:zipliner_client/features/accounts/storage/token_store.dart';
 import 'package:zipliner_client/integrations/skland/skland_client.dart';
 import 'package:zipliner_client/integrations/skland/skland_models.dart';
+import 'package:zipliner_client/l10n/app_locale.dart';
+import 'package:zipliner_client/l10n/app_strings.dart';
 
 /// Successful account setup belongs to this app session, not a socket attempt.
 class DirectAccountSessions {
-  DirectAccountSessions(this.client, this.accounts);
+  DirectAccountSessions(
+    this.client,
+    this.accounts, {
+    AppStrings? strings,
+    AppLocale? locale,
+  }) : _locale = locale ?? AppLocale(strings ?? const AppStringsZh());
   final SklandClient client;
   final ClientAccounts? accounts;
+
+  /// 统一文案状态；独立构造时持有私有实例，组合根传入共享实例后跟随语言。
+  final AppLocale _locale;
+
+  /// 当前语言文案（按需从 [_locale] 读取，语言变化后自动是新值）。
+  AppStrings get strings => _locale.strings;
   final _local = <String, Future<List<RoleSession>>>{};
   final _credentials = <String, Future<CredentialResult>>{};
   final _policies = <String, Future<bool>>{};
@@ -55,6 +68,7 @@ class DirectAccountSessions {
             region: token.region,
             credential: credential,
             binding: binding,
+            strings: strings,
           ),
       ];
     });
@@ -68,7 +82,7 @@ class DirectAccountSessions {
       return client.login(token.token, token.region);
     });
     if (!profile.isCloud || profile.profileId != owner) {
-      throw const SklandException('账号已切换，请重新连接。');
+      throw SklandException(strings.accountSwitchedReconnect);
     }
     return RoleSession(
       tokenId: role.tokenId,
@@ -76,6 +90,7 @@ class DirectAccountSessions {
       credential: credential,
       binding: role.binding,
       gameAccountId: role.gameAccountId,
+      strings: strings,
     );
   }
 

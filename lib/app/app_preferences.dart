@@ -57,7 +57,7 @@ abstract final class AppPreferences {
     defaultValue: true,
   );
 
-  /// 是否已经看过“坐标窗口怎么返回”的说明。
+  /// 是否已经看过“悬浮窗怎么返回”的说明。
   static const overlayHintShown = TfPreferenceKey<bool>(
     'position.overlayHintShown',
     defaultValue: false,
@@ -78,6 +78,12 @@ abstract final class AppPreferences {
     'position.overlay.decimals',
     defaultValue: 3,
     validator: _validOverlayDecimals,
+  );
+
+  /// 悬浮窗是否显示蹭缝记录；关闭后坐标窗只显示坐标。
+  static const overlaySeamVisible = TfPreferenceKey<bool>(
+    'position.overlay.seamVisible',
+    defaultValue: true,
   );
 
   /// 用户手动指定的导航目标；关闭时保留坐标，方便下次继续使用。

@@ -9,6 +9,7 @@ import 'package:zipliner_client/features/accounts/application/game_accounts_cont
 
 import 'package:zipliner_client/features/accounts/presentation/game_account_row.dart';
 import 'package:zipliner_client/features/accounts/presentation/game_account_dialog.dart';
+import 'package:zipliner_client/l10n/app_strings.dart';
 
 class GameAccountsPanel extends StatefulWidget {
   const GameAccountsPanel({super.key, this.localOnly = false});
@@ -61,6 +62,7 @@ class _GameAccountsPanelState extends State<GameAccountsPanel> {
   Widget build(BuildContext context) {
     final controller = _controller!;
     final colors = Theme.of(context).colorScheme;
+    final strings = AppStrings.of(context);
     return ListenableBuilder(
       listenable: controller,
       builder: (context, _) {
@@ -89,8 +91,8 @@ class _GameAccountsPanelState extends State<GameAccountsPanel> {
                     padding: const EdgeInsets.symmetric(vertical: 12),
                     child: Text(
                       _local
-                          ? '本机账号 · 点击切换至 Zipliner 绑定账号'
-                          : 'Zipliner 绑定账号 · 点击切换至本机账号',
+                          ? strings.localSourceSwitchHint
+                          : strings.cloudSourceSwitchHint,
                     ),
                   ),
                 ),
@@ -117,13 +119,19 @@ class _GameAccountsPanelState extends State<GameAccountsPanel> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                _local ? '本机游戏账号' : '已绑定的游戏账号',
+                                _local
+                                    ? strings.localGameAccountsTitle
+                                    : strings.linkedGameAccountsTitle,
                                 style: Theme.of(context).textTheme.titleMedium
                                     ?.copyWith(fontWeight: FontWeight.w700),
                               ),
                               const SizedBox(height: 4),
                               Text(
-                                '${_local ? '已保存' : '已绑定'} ${entries.length} 个账号',
+                                _local
+                                    ? strings.savedAccountsCount(entries.length)
+                                    : strings.linkedAccountsCount(
+                                        entries.length,
+                                      ),
                                 style: TextStyle(
                                   color: colors.onSurfaceVariant,
                                 ),
@@ -135,12 +143,14 @@ class _GameAccountsPanelState extends State<GameAccountsPanel> {
                           onPressed: controller.loading
                               ? null
                               : () => controller.refresh(_local, force: true),
-                          tooltip: '刷新账号',
+                          tooltip: strings.refreshAccounts,
                           icon: const Icon(Icons.refresh),
                         ),
                         IconButton.filledTonal(
                           onPressed: controller.acting ? null : _add,
-                          tooltip: _local ? '添加本机账号' : '绑定游戏账号',
+                          tooltip: _local
+                              ? strings.addLocalAccount
+                              : strings.bindGameAccount,
                           icon: const Icon(Icons.link),
                         ),
                       ],
@@ -162,7 +172,9 @@ class _GameAccountsPanelState extends State<GameAccountsPanel> {
                       Padding(
                         padding: const EdgeInsets.only(top: 16),
                         child: Text(
-                          _local ? '还没有本机账号，点击右上角添加。' : '还没有绑定游戏账号，点击右上角绑定。',
+                          _local
+                              ? strings.emptyLocalAccounts
+                              : strings.emptyLinkedAccounts,
                         ),
                       ),
                     for (final entry in entries)

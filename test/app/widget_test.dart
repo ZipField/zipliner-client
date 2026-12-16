@@ -18,6 +18,10 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   const windowChannel = MethodChannel('window_manager');
   setUp(() {
+    // 界面文案断言使用中文目录；测试默认区域是 en，这里固定为 zh。
+    TestWidgetsFlutterBinding.instance.platformDispatcher
+      ..localeTestValue = const Locale('zh')
+      ..localesTestValue = const [Locale('zh')];
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(windowChannel, (call) async {
           // The widget harness has no native close button. Keep this shell-level
@@ -33,14 +37,19 @@ void main() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(windowChannel, null);
   });
-  Future<TfFramework> framework() => TfFramework.initialize(
-    designSystems: const [
-      Material3DesignSystem(),
-      LiquidGlassDesignSystem(warmUpShaders: false),
-    ],
-    store: TfMemoryPreferenceStore(),
-    settingsBuilder: appSettings,
-  );
+  Future<TfFramework> framework() async {
+    final fw = await TfFramework.initialize(
+      designSystems: const [
+        Material3DesignSystem(),
+        LiquidGlassDesignSystem(warmUpShaders: false),
+      ],
+      store: TfMemoryPreferenceStore(),
+      settingsBuilder: appSettings,
+    );
+    // 服务层与界面统一跟随 tf.locale（生产环境的行为），这里固定为 zh。
+    await fw.preferences.set(TfPreferenceKeys.locale, 'zh');
+    return fw;
+  }
 
   testWidgets('没有账号时提示登录，可切换到弱网与设置', (tester) async {
     final fw = await framework();
@@ -65,6 +74,36 @@ void main() {
     expect(find.byType(TfSettingsList), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
     app.services.dispose();
+    await tester.pump();
+  });
+
+  testWidgets('系统语言不受支持时界面回退中文（与服务层同一口径）', (tester) async {
+    // 系统 ja 不在支持列表：界面按应用支持语言回退中文（旧实现按
+    // supportedLocales 首项回退英文，界面英文而服务层中文）。
+    TestWidgetsFlutterBinding.instance.platformDispatcher
+      ..localeTestValue = const Locale('ja')
+      ..localesTestValue = const [Locale('ja')];
+    final fw = await TfFramework.initialize(
+      designSystems: const [
+        Material3DesignSystem(),
+        LiquidGlassDesignSystem(warmUpShaders: false),
+      ],
+      store: TfMemoryPreferenceStore(),
+      settingsBuilder: appSettings,
+    );
+    // 语言偏好为空（跟随系统）：解析走 supportedLocales 回退。
+    final services = AppServices.inMemory(
+      fw.preferences,
+      sklandAdapter: FakeAdapter(sklandResponder),
+    );
+    await tester.pumpWidget(ZiplinerApp(framework: fw, services: services));
+    await tester.pumpAndSettle();
+    expect(find.text('弱网'), findsWidgets);
+    // 服务层回退口径在 l10n/app_strings_test.dart 断言：测试进程的
+    // PlatformDispatcher.instance（服务层无偏好时的跟随目标）不受
+    // localeTestValue 控制，这里无法端到端断言服务层文案。
+    await tester.pumpWidget(const SizedBox.shrink());
+    services.dispose();
     await tester.pump();
   });
 

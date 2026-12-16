@@ -6,6 +6,7 @@ import 'package:zipliner_client/features/accounts/presentation/bound_account_act
 import 'package:zipliner_client/features/accounts/application/game_accounts_controller.dart';
 
 import 'package:zipliner_client/features/accounts/presentation/account_badge.dart';
+import 'package:zipliner_client/l10n/app_strings.dart';
 
 class GameAccountDialog extends StatefulWidget {
   const GameAccountDialog({
@@ -25,19 +26,24 @@ class _GameAccountDialogState extends State<GameAccountDialog> {
   String? _selected;
 
   Future<void> _remove(ManagedGameAccount account) async {
+    final strings = AppStrings.of(context);
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text(widget.local ? '移除本机账号' : '解除游戏账号绑定'),
+        title: Text(
+          widget.local
+              ? strings.removeLocalAccountTitle
+              : strings.unlinkGameAccountTitle,
+        ),
         content: Text(
           widget.local
-              ? '确定移除“${account.name}”？不会删除 Zipliner 网站上的绑定。'
-              : '确定解除“${account.name}”的绑定？网站上的绑定也会被移除，本机凭据不受影响。',
+              ? strings.removeLocalAccountMessage(account.name)
+              : strings.unlinkGameAccountMessage(account.name),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('取消'),
+            child: Text(strings.cancel),
           ),
           FilledButton(
             style: FilledButton.styleFrom(
@@ -45,7 +51,7 @@ class _GameAccountDialogState extends State<GameAccountDialog> {
               foregroundColor: Theme.of(ctx).colorScheme.onError,
             ),
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('确认移除'),
+            child: Text(strings.confirmRemove),
           ),
         ],
       ),
@@ -75,7 +81,10 @@ class _GameAccountDialogState extends State<GameAccountDialog> {
             region: account.region,
           );
     if (!mounted || !ok) return;
-    controller.services.monitor.sessions.invalidateAccount(account.id, cloud: !widget.local);
+    controller.services.monitor.sessions.invalidateAccount(
+      account.id,
+      cloud: !widget.local,
+    );
     if (!widget.local) {
       await controller.services.accounts!.forgetDirectCredential(account.id);
     }
@@ -88,20 +97,21 @@ class _GameAccountDialogState extends State<GameAccountDialog> {
   }
 
   Future<void> _rename(ManagedGameAccount account) async {
+    final strings = AppStrings.of(context);
     final input = TextEditingController(text: account.name);
     final value = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('修改账号名称'),
+        title: Text(strings.renameAccountTitle),
         content: TextField(controller: input, maxLength: 80),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child: const Text('取消'),
+            child: Text(strings.cancel),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(ctx, input.text.trim()),
-            child: const Text('保存'),
+            child: Text(strings.save),
           ),
         ],
       ),
@@ -123,17 +133,18 @@ class _GameAccountDialogState extends State<GameAccountDialog> {
     listenable: widget.controller,
     builder: (context, _) {
       final controller = widget.controller;
+      final strings = AppStrings.of(context);
       final account = controller
           .accounts(widget.local)
           .where((a) => a.id == widget.accountId)
           .firstOrNull;
       if (account == null) {
         return AlertDialog(
-          title: const Text('账号已移除'),
+          title: Text(strings.accountRemovedTitle),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context),
-              child: const Text('关闭'),
+              child: Text(strings.close),
             ),
           ],
         );
@@ -157,12 +168,12 @@ class _GameAccountDialogState extends State<GameAccountDialog> {
             if (!widget.local)
               IconButton(
                 onPressed: controller.acting ? null : () => _rename(account),
-                tooltip: '修改名称',
+                tooltip: strings.renameTooltip,
                 icon: const Icon(Icons.edit_outlined),
               ),
             IconButton(
               onPressed: () => Navigator.pop(context),
-              tooltip: '关闭',
+              tooltip: strings.close,
               icon: const Icon(Icons.close),
             ),
           ],
@@ -174,26 +185,30 @@ class _GameAccountDialogState extends State<GameAccountDialog> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                '${account.region.label} · ${widget.local ? '本机保存' : 'Zipliner 绑定'}',
+                '${account.region.label(strings)} · '
+                '${widget.local ? strings.localSavedLabel : strings.ziplinerLinkedLabel}',
               ),
               const SizedBox(height: 20),
               Row(
                 children: [
-                  const Expanded(
+                  Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          '默认游戏账号',
-                          style: TextStyle(fontWeight: FontWeight.w600),
+                          strings.defaultGameAccountTitle,
+                          style: const TextStyle(fontWeight: FontWeight.w600),
                         ),
-                        SizedBox(height: 4),
-                        Text('未选择当前角色时，优先使用此账号。'),
+                        const SizedBox(height: 4),
+                        Text(strings.defaultGameAccountHint),
                       ],
                     ),
                   ),
                   if (account.isDefault)
-                    const AccountBadge(icon: Icons.check, label: '默认账号')
+                    AccountBadge(
+                      icon: Icons.check,
+                      label: strings.defaultAccountBadge,
+                    )
                   else
                     TextButton(
                       onPressed: controller.acting
@@ -204,15 +219,18 @@ class _GameAccountDialogState extends State<GameAccountDialog> {
                                 widget.local,
                               ),
                             ),
-                      child: const Text('设为默认'),
+                      child: Text(strings.setAsDefault),
                     ),
                 ],
               ),
               const Divider(height: 32),
-              Text('游戏角色', style: Theme.of(context).textTheme.titleSmall),
+              Text(
+                strings.gameRolesTitle,
+                style: Theme.of(context).textTheme.titleSmall,
+              ),
               const SizedBox(height: 8),
               if (roles.isEmpty && account.error == null)
-                const Text('尚未找到游戏角色，请先在森空岛 / SKPort 中绑定。'),
+                Text(strings.noGameRoles),
               for (final role in roles)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 8),
@@ -241,20 +259,23 @@ class _GameAccountDialogState extends State<GameAccountDialog> {
                                     ),
                                   ),
                                   Text(
-                                    '服务器 ${role.binding.serverId} · UID ${role.binding.roleId}',
+                                    strings.serverUid(
+                                      role.binding.serverId,
+                                      role.binding.roleId,
+                                    ),
                                   ),
                                 ],
                               ),
                             ),
                             if (controller.isCurrent(role))
-                              const AccountBadge(
+                              AccountBadge(
                                 icon: Icons.sports_esports_outlined,
-                                label: '当前角色',
+                                label: strings.currentRoleBadge,
                               ),
                             if (controller.isDefaultRole(role, widget.local))
-                              const AccountBadge(
+                              AccountBadge(
                                 icon: Icons.star_outline,
-                                label: '默认角色',
+                                label: strings.defaultRoleBadge,
                               ),
                             if (selected?.key == role.key)
                               const Padding(
@@ -274,7 +295,7 @@ class _GameAccountDialogState extends State<GameAccountDialog> {
                 child: TextButton.icon(
                   onPressed: controller.acting ? null : () => _relogin(account),
                   icon: const Icon(Icons.refresh),
-                  label: const Text('重新登录游戏账号'),
+                  label: Text(strings.reloginGameAccount),
                 ),
               ),
               if (controller.error != null)
@@ -288,7 +309,11 @@ class _GameAccountDialogState extends State<GameAccountDialog> {
             onPressed: controller.acting ? null : () => _remove(account),
             style: TextButton.styleFrom(foregroundColor: colors.error),
             icon: const Icon(Icons.delete_outline),
-            label: Text(widget.local ? '移除本机账号' : '解除绑定'),
+            label: Text(
+              widget.local
+                  ? strings.removeLocalAccountTitle
+                  : strings.unlinkGameAccountShort,
+            ),
           ),
           if (selected != null &&
               !controller.isDefaultRole(selected, widget.local))
@@ -298,7 +323,7 @@ class _GameAccountDialogState extends State<GameAccountDialog> {
                   : () => controller.run(
                       () => controller.setDefaultRole(selected, widget.local),
                     ),
-              child: const Text('设为该账号默认角色'),
+              child: Text(strings.setAsAccountDefaultRole),
             ),
           if (selected != null && !controller.isCurrent(selected))
             FilledButton.icon(
@@ -313,7 +338,7 @@ class _GameAccountDialogState extends State<GameAccountDialog> {
                       }
                     },
               icon: const Icon(Icons.sports_esports_outlined),
-              label: const Text('使用此角色'),
+              label: Text(strings.useThisRole),
             ),
         ],
       );

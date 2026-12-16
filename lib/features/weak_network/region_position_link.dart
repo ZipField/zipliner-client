@@ -4,10 +4,18 @@ import 'package:zipliner_client/shared/http/api_client.dart';
 import 'package:zipliner_client/shared/logging/app_log.dart';
 import 'package:zipliner_client/features/position/application/position_monitor.dart';
 import 'package:zipliner_client/features/weak_network/weak_network_controller.dart';
+import 'package:zipliner_client/l10n/app_locale.dart';
+import 'package:zipliner_client/l10n/app_strings.dart';
 
 /// Supplies fresh coordinate evidence without changing coordinate polling speed.
 class RegionPositionLink {
-  RegionPositionLink(this.client, this.monitor, this.network) {
+  RegionPositionLink(
+    this.client,
+    this.monitor,
+    this.network, {
+    AppStrings? strings,
+    AppLocale? locale,
+  }) : _locale = locale ?? AppLocale(strings ?? const AppStringsZh()) {
     monitor.addListener(_onMonitor);
     network.addListener(_onNetwork);
     _onNetwork();
@@ -17,6 +25,12 @@ class RegionPositionLink {
   final ApiClient client;
   final PositionMonitor monitor;
   final WeakNetworkController network;
+
+  /// 统一文案状态；独立构造时持有私有实例，组合根传入共享实例后跟随语言。
+  final AppLocale _locale;
+
+  /// 当前语言文案（按需从 [_locale] 读取，语言变化后自动是新值）。
+  AppStrings get strings => _locale.strings;
   final _regions = <String, Map<String, _HeightRange>>{};
   final _loading = <String>{};
   final _retryAfter = <String, DateTime>{};
@@ -68,7 +82,7 @@ class RegionPositionLink {
       );
       if (_disposed) return;
       if (data is! Map || data['mapId'] != map || data['regions'] is! List) {
-        throw const FormatException('区域配置格式无效');
+        throw const FormatException('Invalid region config payload');
       }
       final regions = <String, _HeightRange>{};
       for (final value in data['regions'] as List) {
@@ -121,7 +135,7 @@ class RegionPositionLink {
         !position.x.isFinite ||
         !position.y.isFinite ||
         !position.z.isFinite) {
-      network.updatePosition({'valid': false}, '请先连接坐标，以便自动确认离开区域。');
+      network.updatePosition({'valid': false}, strings.wnPositionPrompt);
       return;
     }
     final range = _regions[map]?[level];
@@ -142,10 +156,10 @@ class RegionPositionLink {
         'outside': outside,
       },
       range == null
-          ? '正在获取当前区域的高度范围；确认前会保留弱网。'
+          ? strings.wnFetchingHeights
           : range.low == null && range.high == null
-          ? '坐标已连接，当前区域没有高度限制。'
-          : '坐标已连接，离开区域后将自动确认并恢复连接。',
+          ? strings.wnNoHeightLimits
+          : strings.wnConnectedAutoConfirm,
     );
   }
 
@@ -163,7 +177,7 @@ class _HeightRange {
       final result = value[key];
       if (result == null) return null;
       if (result is! num || !result.toDouble().isFinite) {
-        throw const FormatException('区域高度不是有效数字');
+        throw const FormatException('Region height is not a valid number');
       }
       return result.toDouble();
     }
@@ -171,7 +185,7 @@ class _HeightRange {
     final low = bound('yLow');
     final high = bound('yHigh');
     if (low != null && high != null && low > high) {
-      throw const FormatException('区域高度范围无效');
+      throw const FormatException('Invalid region height range');
     }
     return _HeightRange(low, high);
   }

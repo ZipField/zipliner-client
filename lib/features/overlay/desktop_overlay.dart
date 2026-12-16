@@ -14,21 +14,36 @@ import 'package:zipliner_client/features/overlay/coordinate_window_host.dart';
 import 'package:zipliner_client/features/seam/seam_recording.dart';
 import 'package:zipliner_client/platform/desktop/game_window_locator.dart';
 import 'package:zipliner_client/platform/desktop/global_hotkey.dart';
+import 'package:zipliner_client/l10n/app_locale.dart';
+import 'package:zipliner_client/l10n/app_strings.dart';
 
-/// 独立坐标窗口。主程序持有状态与快捷键，显示进程只接收坐标和显示设置。
+/// 独立悬浮窗。主程序持有状态与快捷键，显示进程只接收坐标和显示设置。
 ///
 /// 跟随游戏窗口时背景透明、鼠标穿透，并定期读取 `endfield.exe` 的窗口位置（仅 Windows）。
-class DesktopOverlay extends ChangeNotifier with WindowListener {
-  DesktopOverlay(this._prefs, {GameWindowLocator? locator})
-    : _locator = locator ?? GameWindowLocator(),
-      _isWindow = false,
-      _onReturn = null;
+class DesktopOverlay extends ChangeNotifier with WindowListener, LocaleAware {
+  DesktopOverlay(
+    this._prefs, {
+    GameWindowLocator? locator,
+    AppStrings? strings,
+    AppLocale? locale,
+  }) : _locator = locator ?? GameWindowLocator(),
+       strings = strings ?? locale?.strings ?? const AppStringsZh(),
+       _isWindow = false,
+       _onReturn = null {
+    subscribeLocale(locale);
+  }
 
   DesktopOverlay.window(
     this._prefs, {
     required this._locator,
     required this._onReturn,
-  }) : _isWindow = true;
+    AppStrings? strings,
+    AppLocale? locale,
+  }) : strings = strings ?? locale?.strings ?? const AppStringsZh(),
+       _isWindow = true {
+    // 显示进程独立构造（未传入统一文案状态），语言随快照更新字段。
+    subscribeLocale(locale);
+  }
 
   static bool get isSupported =>
       !kIsWeb && (Platform.isWindows || Platform.isLinux || Platform.isMacOS);
@@ -43,10 +58,15 @@ class DesktopOverlay extends ChangeNotifier with WindowListener {
   final GameWindowLocator _locator;
   final bool _isWindow;
   final VoidCallback? _onReturn;
+
+  /// 当前语言文案；主进程订阅统一文案状态后跟随语言偏好变化
+  /// （显示进程独立构造，语言随快照直接更新字段）。
+  @override
+  AppStrings strings;
   CoordinateWindowHost? _host;
   PositionMonitor? _monitor;
   WeakNetworkController? _weakNetwork;
-  SeamRecording? _seam;
+  SeamRecorder? _seam;
   List<String> _seamReadout = const [];
   bool _remoteCoordinates = true;
   String? _remoteWeakStatus;
@@ -68,7 +88,7 @@ class DesktopOverlay extends ChangeNotifier with WindowListener {
     controller.addListener(_weakChanged);
   }
 
-  void attachSeam(SeamRecording recording) {
+  void attachSeam(SeamRecorder recording) {
     _seam?.removeListener(_seamChanged);
     _seam = recording;
     recording.addListener(_seamChanged);
@@ -77,8 +97,13 @@ class DesktopOverlay extends ChangeNotifier with WindowListener {
 
   List<String> get seamReadout => _seamReadout;
 
+  /// 悬浮窗是否显示蹭缝记录；关闭后坐标窗只显示坐标。
+  bool get showSeam => _prefs.get(AppPreferences.overlaySeamVisible);
+
   void _seamChanged() {
-    final readout = _seam!.readout;
+    final seam = _seam;
+    if (seam == null) return;
+    final readout = showSeam ? seam.readout : const <String>[];
     if (listEquals(_seamReadout, readout)) return;
     _seamReadout = readout;
     _sendSnapshot();
@@ -135,14 +160,21 @@ class DesktopOverlay extends ChangeNotifier with WindowListener {
       if (active && _seamReadout.isNotEmpty) 'seamReadout': _seamReadout,
       if (includePreferences) 'preferences': _prefs.export(),
       'position': p == null ? null : [p.x, p.y, p.z],
-      'status': monitor?.problem?.title ?? monitor?.status ?? '未连接',
+      'status':
+          monitor?.problem?.title ??
+          monitor?.status ??
+          strings.statusDisconnected,
       'isError': monitor?.isError ?? false,
       'connectionPhase': monitor?.phase.name,
       'connectionSource': monitor?.connection.source.name,
     };
   }
 
-  void _preferencesChanged() => _sendSnapshot(includePreferences: true);
+  void _preferencesChanged() {
+    // 蹭缝显示开关变化后立即按新开关重算读数。
+    _seamChanged();
+    _sendSnapshot(includePreferences: true);
+  }
 
   void _childEnded(CoordinateWindowHost host) {
     if (_host != host) return;
@@ -231,7 +263,7 @@ class DesktopOverlay extends ChangeNotifier with WindowListener {
     final hotkey = AppPreferences.hotkeyOf(_prefs);
     hotkeyWarning = _hotkey.register(hotkey.key)
         ? null
-        : '快捷键 ${hotkey.label} 不可用，请换一个按键';
+        : strings.overlayHotkeyUnavailable(hotkey.label);
     notifyListeners();
   }
 
@@ -273,6 +305,7 @@ class DesktopOverlay extends ChangeNotifier with WindowListener {
         late final CoordinateWindowHost host;
         host = CoordinateWindowHost(
           onExit: () => _childEnded(host),
+          strings: strings,
           onMessage: (message) {
             if (_disposed || _host != host) return;
             if (message['event'] == 'return_main') {
@@ -298,7 +331,7 @@ class DesktopOverlay extends ChangeNotifier with WindowListener {
       final host = _host;
       _host = null;
       await host?.close();
-      warning = '无法打开坐标窗口：$error';
+      warning = strings.overlayOpenFailed(error.toString());
       if (!_disposed) notifyListeners();
     } finally {
       _busy = false;
@@ -335,7 +368,7 @@ class DesktopOverlay extends ChangeNotifier with WindowListener {
       TitleBarStyle.hidden,
       windowButtonVisibility: false,
     );
-    // Windows 隐藏标题栏仍保留原生边框；浮窗需要完全无框。
+    // Windows 隐藏标题栏仍保留原生边框；悬浮窗需要完全无框。
     // close() 的 TitleBarStyle.normal 会恢复普通窗口。
     if (Platform.isWindows) await windowManager.setAsFrameless();
     if (_native.isSupported) _native.configureCoordinateWindow();
@@ -343,7 +376,7 @@ class DesktopOverlay extends ChangeNotifier with WindowListener {
     await windowManager.setBackgroundColor(const Color(0x00000000));
     if (follow) {
       await _resize(windowSize);
-      // 先保持可点击，找到游戏窗口后再开启鼠标穿透，避免小窗点不动又回不去。
+      // 先保持可点击，找到游戏窗口后再开启鼠标穿透，避免悬浮窗点不动又回不去。
       await _setClickThrough(false);
       _lastFocused = DateTime.now();
       _followTimer = Timer.periodic(_followInterval, (_) => _followTick());
@@ -417,7 +450,7 @@ class DesktopOverlay extends ChangeNotifier with WindowListener {
     bool stillFollowing() => active && follow && revision == _followRevision;
     final game = _locator.findGameClientRect();
     if (game == null) {
-      _setWarning('未找到 ${_locator.targetName} 窗口，坐标窗暂时保持可点击');
+      _setWarning(strings.overlayGameWindowNotFound(_locator.targetName));
       await _setClickThrough(false);
       if (!stillFollowing()) return;
       await _setOnTop(false);

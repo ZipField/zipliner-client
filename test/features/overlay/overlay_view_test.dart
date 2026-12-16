@@ -7,6 +7,7 @@ import 'package:zipliner_client/platform/desktop/game_window_locator.dart';
 import 'package:zipliner_client/features/overlay/overlay_view.dart';
 import 'package:zipliner_client/app/app_preferences.dart';
 import 'package:zipliner_client/integrations/skland/skland_models.dart';
+import 'package:zipliner_client/l10n/app_strings.dart';
 
 // Render the real overlay without a game process or native window operations.
 class _Locator extends GameWindowLocator {
@@ -21,6 +22,10 @@ void main() {
   ]) {
     for (final theme in [ThemeMode.light, ThemeMode.dark]) {
       testWidgets('${system.id} $theme: 浮窗复用框架且适应大小、精度、跟随模式', (tester) async {
+        // 界面文案断言使用中文目录；测试默认区域是 en，这里固定为 zh。
+        tester.platformDispatcher
+          ..localeTestValue = const Locale('zh')
+          ..localesTestValue = const [Locale('zh')];
         final fw = await TfFramework.initialize(
           designSystems: [system],
           store: TfMemoryPreferenceStore(),
@@ -58,6 +63,8 @@ void main() {
                     ),
                   ),
                 ),
+                localizationsDelegates: const [AppStringsDelegate()],
+                supportedLocales: const [Locale('en'), Locale('zh')],
               ),
             );
             await tester.pumpAndSettle();

@@ -6,6 +6,7 @@ import 'package:zipliner_client/features/accounts/application/game_account_login
 
 import 'package:zipliner_client/features/accounts/presentation/login/login_error.dart';
 import 'package:zipliner_client/features/accounts/presentation/login/login_form_widgets.dart';
+import 'package:zipliner_client/l10n/app_strings.dart';
 
 class SkportLogin extends StatefulWidget {
   const SkportLogin({super.key, required this.client, required this.onToken});
@@ -33,20 +34,26 @@ class _SkportLoginState extends State<SkportLogin> {
   }
 
   Future<void> _login() async {
+    final strings = AppStrings.of(context);
     final account = _account.text.trim();
     final password = _password.text;
     if (!account.contains('@')) {
-      return _show('请输入邮箱', error: true);
+      return _show(strings.emailRequired, error: true);
     }
-    if (password.isEmpty) return _show('请输入密码', error: true);
+    if (password.isEmpty) return _show(strings.passwordRequired, error: true);
     setState(() => _busy = true);
-    _show('正在登录...');
+    _show(strings.signingIn);
     final client = widget.client;
     try {
       final token = await client.emailPasswordLogin(account, password);
       if (mounted) widget.onToken(token);
     } catch (e) {
-      if (mounted) _show(loginErrorMessage(e, '邮箱密码登录失败'), error: true);
+      if (mounted) {
+        _show(
+          loginErrorMessage(e, strings.emailPasswordLoginFailed),
+          error: true,
+        );
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -58,41 +65,42 @@ class _SkportLoginState extends State<SkportLogin> {
   });
 
   @override
-  Widget build(BuildContext context) => LoginFormCard(
-    children: [
-      Text(
-        'SKPort 为国际服账号，使用 as.gryphline.com 登录。',
-        style: Theme.of(context).textTheme.bodySmall,
-      ),
-      TfTextField(
-        controller: _account,
-        placeholder: '邮箱',
-        prefixIcon: Icons.alternate_email,
-        keyboardType: TextInputType.emailAddress,
-        autofillHints: [AutofillHints.email],
-        textInputAction: TextInputAction.next,
-      ),
-      TfTextField(
-        controller: _password,
-        placeholder: '密码',
-        prefixIcon: Icons.lock_outline,
-        obscureText: _obscure,
-        suffixIcon: _obscure
-            ? Icons.visibility_outlined
-            : Icons.visibility_off_outlined,
-        suffixTooltip: _obscure ? '显示密码' : '隐藏密码',
-        onSuffixTap: () => setState(() => _obscure = !_obscure),
-        autofillHints: const [AutofillHints.password],
-        onSubmitted: (_) => _login(),
-      ),
-      if (_message != null) LoginStatusLine(message: _message!, error: _error),
-      TfButton(
-        label: '登录',
-        icon: Icons.login,
-        expanded: true,
-        loading: _busy,
-        onPressed: _login,
-      ),
-    ],
-  );
+  Widget build(BuildContext context) {
+    final strings = AppStrings.of(context);
+    return LoginFormCard(
+      children: [
+        Text(strings.skportHint, style: Theme.of(context).textTheme.bodySmall),
+        TfTextField(
+          controller: _account,
+          placeholder: strings.emailField,
+          prefixIcon: Icons.alternate_email,
+          keyboardType: TextInputType.emailAddress,
+          autofillHints: [AutofillHints.email],
+          textInputAction: TextInputAction.next,
+        ),
+        TfTextField(
+          controller: _password,
+          placeholder: strings.fieldPassword,
+          prefixIcon: Icons.lock_outline,
+          obscureText: _obscure,
+          suffixIcon: _obscure
+              ? Icons.visibility_outlined
+              : Icons.visibility_off_outlined,
+          suffixTooltip: _obscure ? strings.showPassword : strings.hidePassword,
+          onSuffixTap: () => setState(() => _obscure = !_obscure),
+          autofillHints: const [AutofillHints.password],
+          onSubmitted: (_) => _login(),
+        ),
+        if (_message != null)
+          LoginStatusLine(message: _message!, error: _error),
+        TfButton(
+          label: strings.loginDefaultTitle,
+          icon: Icons.login,
+          expanded: true,
+          loading: _busy,
+          onPressed: _login,
+        ),
+      ],
+    );
+  }
 }

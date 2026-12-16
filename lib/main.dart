@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'package:zipliner_client/app/app.dart';
+import 'package:zipliner_client/l10n/app_strings.dart';
 import 'package:zipliner_client/shared/logging/app_log.dart';
 import 'package:zipliner_client/platform/desktop/single_instance.dart';
 import 'package:zipliner_client/features/overlay/coordinate_window_entry.dart';
@@ -41,12 +42,14 @@ Future<void> main(List<String> arguments) async {
     return true;
   };
   if (kReleaseMode) {
-    ErrorWidget.builder = (details) => const Material(
+    // No Localizations exist yet; follow the system language for this
+    // last-resort error widget.
+    ErrorWidget.builder = (details) => Material(
       child: Center(
         child: Padding(
-          padding: EdgeInsets.all(16),
+          padding: const EdgeInsets.all(16),
           child: Text(
-            '这里出了点问题。请到“设置 → 复制诊断信息”，然后在项目主页反馈。',
+            appStringsForLocale('').errorWidgetBody,
             textAlign: TextAlign.center,
           ),
         ),

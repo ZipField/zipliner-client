@@ -8,6 +8,8 @@ import 'package:zipliner_client/shared/logging/app_log.dart';
 import 'package:zipliner_client/app/app_preferences.dart';
 import 'package:zipliner_client/features/weak_network/network_helper_bridge.dart';
 import 'package:zipliner_client/features/weak_network/weak_hotkey.dart';
+import 'package:zipliner_client/l10n/app_locale.dart';
+import 'package:zipliner_client/l10n/app_strings.dart';
 
 abstract final class WeakNetworkPrefs {
   static const showOverlay = TfPreferenceKey<bool>(
@@ -28,13 +30,16 @@ abstract final class WeakNetworkPrefs {
   );
 }
 
-class WeakNetworkController extends ChangeNotifier {
+class WeakNetworkController extends ChangeNotifier with LocaleAware {
   WeakNetworkController({
     required this.dataDirectory,
     this.preferences,
     NetworkHelperBridge Function()? helperFactory,
     bool? supported,
+    AppStrings? strings,
+    AppLocale? locale,
   }) : supported = supported ?? Platform.isWindows,
+       strings = strings ?? locale?.strings ?? const AppStringsZh(),
        _helperFactory =
            helperFactory ??
            (() => WindowsNetworkHelper(
@@ -42,12 +47,22 @@ class WeakNetworkController extends ChangeNotifier {
              targetExecutable:
                  preferences?.get(AppPreferences.gameExecutable) ??
                  'Endfield.exe',
-           ));
+             strings: strings,
+           )) {
+    // strings 参数同时是网络助手的构造快照（助手进程随启动创建，语言
+    // 切换不重建）；字段本身订阅统一文案状态后跟随语言。
+    subscribeLocale(locale);
+    coordinateStatus = this.strings.wnCoordinateStatusPrompt;
+  }
 
   final String dataDirectory;
   final TfPreferencesController? preferences;
   final bool supported;
   final NetworkHelperBridge Function() _helperFactory;
+
+  /// 当前语言文案；订阅统一文案状态后跟随语言偏好变化。
+  @override
+  AppStrings strings;
   final hotkeys = WeakHotkeys();
   NetworkHelperBridge? _helper;
   StreamSubscription<Map<String, dynamic>>? _subscription;
@@ -76,17 +91,7 @@ class WeakNetworkController extends ChangeNotifier {
   bool _shuttingDown = false;
   bool restoringDirect = false;
 
-  static const driverHelp =
-      '无法加载网络驱动（错误码 2）。\n\n'
-      '本工具使用 WinDivert 处理游戏网络流量。WinDivert 可能被安全软件识别为高危工具，'
-      '导致驱动文件被隔离或阻止加载。\n\n'
-      '请查看安全软件的隔离区、保护历史或“漏洞驱动拦截”记录，'
-      '确认拦截的是本工具目录中的 WinDivert64.sys 后，恢复该文件，'
-      '并将该文件或本工具所在目录设置为豁免（信任／排除），再重新启动客户端。\n\n'
-      '驱动文件位于本工具目录下：\n'
-      r'network\_internal\pydivert\windivert_dll\WinDivert64.sys'
-      '\n\n仅关闭拦截开关不会自动恢复已隔离的文件。若文件已丢失，设置豁免后请重新完整解压本工具。\n\n'
-      '如果仍然失败，请提供安全软件拦截记录及客户端日志。';
+  String get driverHelp => strings.driverHelp;
 
   Future<void> _closeHelper(NetworkHelperBridge? helper) {
     if (helper == null) return _pendingCleanup ?? Future<void>.value();
@@ -120,7 +125,7 @@ class WeakNetworkController extends ChangeNotifier {
   int _enableRevision = 0;
   int _hotkeyRevision = 0;
   Map<String, dynamic> _positionSample = {'valid': false};
-  String coordinateStatus = '请先连接坐标，以便自动确认离开区域。';
+  String coordinateStatus = '';
   bool get coordinatesConnected => _positionSample['valid'] == true;
 
   void updatePosition(Map<String, dynamic> sample, String status) {
@@ -136,13 +141,18 @@ class WeakNetworkController extends ChangeNotifier {
 
   String? get overlayStatus {
     if (!showOverlay) return null;
-    if (!enabled) return _offNotice?.isActive == true ? '自动弱网：关' : null;
-    if (active == 0) return '自动弱网：等待游戏连接';
-    if (transparentOnly) return '自动弱网：仅转发';
-    if (!automaticReady) return '自动弱网：等待有效坐标';
-    if (_releaseNotice?.isActive == true) return '已暂时解除弱网';
-    if (holding == 0) return '自动弱网：开';
-    return '自动弱网中…${elapsed.floor().clamp(0, maximum.round())}/${maximum.round()}秒';
+    if (!enabled) {
+      return _offNotice?.isActive == true ? strings.wnOverlayOff : null;
+    }
+    if (active == 0) return strings.wnOverlayWaitingGame;
+    if (transparentOnly) return strings.wnOverlayForwarding;
+    if (!automaticReady) return strings.wnOverlayWaitingCoordinates;
+    if (_releaseNotice?.isActive == true) return strings.wnOverlayReleased;
+    if (holding == 0) return strings.wnOverlayOn;
+    return strings.wnOverlayActive(
+      elapsed.floor().clamp(0, maximum.round()),
+      maximum.round(),
+    );
   }
 
   void _showOffNotice() {
@@ -171,19 +181,17 @@ class WeakNetworkController extends ChangeNotifier {
     WeakHotkey.releaseDefault,
   );
   String get status {
-    if (!supported) return '弱网功能目前仅支持 Windows';
-    if (restoringDirect) return '正在关闭弱网并确认网络接管已撤销…';
+    if (!supported) return strings.wnStatusUnsupported;
+    if (restoringDirect) return strings.wnStatusRestoring;
     if (error != null) return error!;
-    if (busy) return '正在准备快捷键，请允许管理员权限';
-    if (!enabled) return '功能已关闭';
-    if (connecting > 0 && active == 0) return '正在建立游戏连接…';
-    if (active == 0) return '等待游戏连接，请在游戏内重新连接或进入游戏。';
-    if (transparentOnly) return '当前连接无法识别，正在正常转发。';
-    if (!automaticReady) return '已接管游戏连接，等待有效坐标。';
-    if (holding > 0) {
-      return '自动弱网中${remaining == null ? '' : '，$remaining 秒后暂时解除弱网'}';
-    }
-    return '自动检测中';
+    if (busy) return strings.wnStatusPreparingHotkey;
+    if (!enabled) return strings.wnStatusDisabled;
+    if (connecting > 0 && active == 0) return strings.wnStatusConnecting;
+    if (active == 0) return strings.wnStatusWaitingGame;
+    if (transparentOnly) return strings.wnStatusTransparentOnly;
+    if (!automaticReady) return strings.wnStatusWaitingCoordinates;
+    if (holding > 0) return strings.wnStatusHolding(remaining);
+    return strings.wnStatusDetecting;
   }
 
   void initialize() {
@@ -198,7 +206,9 @@ class WeakNetworkController extends ChangeNotifier {
   }
 
   Future<void> setTargetExecutable(String executable) async {
-    if (busy || restoringDirect) throw StateError('请等待当前连接操作结束后再切换窗口。');
+    if (busy || restoringDirect) {
+      throw StateError(strings.wnSwitchWindowBusy);
+    }
     if (preferences?.get(AppPreferences.gameExecutable) == executable) return;
     await setEnabled(false);
     busy = true;
@@ -367,7 +377,7 @@ class WeakNetworkController extends ChangeNotifier {
       ready = false;
       final helper = _helper;
       _helper = null;
-      final failure = message['message']?.toString() ?? '网络辅助程序发生错误';
+      final failure = message['message']?.toString() ?? strings.wnDriverError;
       if (message['phase'] == 'reconnect_timeout' && helper != null) {
         restoringDirect = true;
         _failed(failure);
@@ -400,8 +410,8 @@ class WeakNetworkController extends ChangeNotifier {
     await _closeHelper(helper);
     restoringDirect = false;
     error = _shutdownError == null
-        ? '弱网接管已撤销。请在游戏内重新连接。'
-        : '无法确认弱网清理完成。$_shutdownError';
+        ? strings.wnReleaseDone
+        : strings.wnCleanupUncertain(_shutdownError!);
     _notify();
   }
 
@@ -440,7 +450,7 @@ class WeakNetworkController extends ChangeNotifier {
     required WeakHotkey binding,
   }) async {
     final other = toggle ? releaseHotkey : toggleHotkey;
-    if (binding.sameChord(other)) throw ArgumentError('两个快捷键不能相同');
+    if (binding.sameChord(other)) throw ArgumentError(strings.wnSameHotkey);
     await preferences?.set(
       toggle ? WeakNetworkPrefs.toggle : WeakNetworkPrefs.release,
       binding.encoded,

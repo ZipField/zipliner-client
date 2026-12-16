@@ -6,6 +6,7 @@ import 'package:zipliner_client/features/accounts/storage/token_store.dart';
 import 'package:zipliner_client/integrations/skland/position_socket.dart';
 import 'package:zipliner_client/integrations/skland/skland_client.dart';
 import 'package:zipliner_client/integrations/skland/skland_models.dart';
+import 'package:zipliner_client/l10n/app_strings.dart';
 
 import 'fake_adapter.dart';
 
@@ -93,6 +94,7 @@ class FakeSocket extends PositionSocket {
     void Function()? onSubscribed,
     void Function(String raw)? onPositionMessage,
     String? language,
+    AppStrings? strings,
   }) {
     token = websocketToken;
     this.role = role;

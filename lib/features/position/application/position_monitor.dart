@@ -17,9 +17,12 @@ import 'package:zipliner_client/features/position/models/position_connection.dar
 import 'package:zipliner_client/features/position/application/position_timing.dart';
 import 'package:zipliner_client/features/position/models/friendly_error.dart';
 import 'package:zipliner_client/features/accounts/storage/token_store.dart';
+import 'package:zipliner_client/l10n/app_locale.dart';
+import 'package:zipliner_client/l10n/app_strings.dart';
+import 'package:zipliner_client/shared/errors/service_error.dart';
 
 /// Owns position connections, selected roles and recovery.
-class PositionMonitor extends ChangeNotifier {
+class PositionMonitor extends ChangeNotifier with LocaleAware {
   PositionMonitor({
     required this.client,
     required this.tokens,
@@ -30,7 +33,13 @@ class PositionMonitor extends ChangeNotifier {
     this.gameWindowName,
     this.relay,
     this.retryDelays = defaultRetryDelays,
-  }) : _socketFactory = socketFactory ?? PositionSocket.new;
+    AppStrings? strings,
+    AppLocale? locale,
+  }) : _socketFactory = socketFactory ?? PositionSocket.new,
+       strings = strings ?? locale?.strings ?? const AppStringsZh() {
+    subscribeLocale(locale);
+    _setStatus((s) => s.statusDisconnected);
+  }
 
   static const defaultRetryDelays = [
     Duration(seconds: 3),
@@ -47,11 +56,43 @@ class PositionMonitor extends ChangeNotifier {
   final LocalCoordinateRelay? relay;
   final bool Function()? gameWindowPresent;
   final String Function()? gameWindowName;
+
+  /// 当前语言文案；订阅统一文案状态后由 [AppServices] 在语言偏好变化时
+  /// 更新（独立构造时是普通可写字段，如显示进程直接赋值）。
+  @override
+  AppStrings strings;
+
+  /// 状态与警告的构造器：语言变化时在 [notifyStringsChanged] 里重译。
+  /// 服务端原始报错没有构造器（它的语言跟随请求时刻的界面语言，无法
+  /// 事后重译），重译时保持原文。
+  String Function(AppStrings)? _statusBuilder;
+  String Function(AppStrings)? _warningBuilder;
+
+  /// 记录状态的来源并按当前语言渲染；语言变化后可重译。
+  void _setStatus(String Function(AppStrings) builder) {
+    _statusBuilder = builder;
+    status = builder(strings);
+  }
+
+  /// 同 [_setStatus]，用于警告文案；传 null 清除警告。
+  void _setWarning(String Function(AppStrings)? builder) {
+    _warningBuilder = builder;
+    warning = builder?.call(strings);
+  }
+
+  /// 显示进程用坐标快照直接写状态（状态已在主进程按界面语言翻译好）。
+  /// 清除重译构造器：显示进程没有语言切换流程，避免误把状态重置为断开。
+  @protected
+  void setStatusFromSnapshot(String value) {
+    _statusBuilder = null;
+    status = value;
+  }
+
   String get _openGamePrompt =>
       gameWindowName == null ||
           gameWindowName!().toLowerCase() == 'endfield.exe'
-      ? '请打开终末地游戏'
-      : '请打开所选游戏窗口（${gameWindowName!()}）';
+      ? strings.openEndfieldPrompt
+      : strings.openGameWindowPrompt(gameWindowName!());
   Timer? _gameWatch;
   bool _waitingForGame = false;
   DateTime? _gameDetectedAt;
@@ -60,11 +101,43 @@ class PositionMonitor extends ChangeNotifier {
   DesktopPositionPublisher? _publisher;
   bool get syncedToWebsite =>
       isConnected && _publisher?.syncedToWebsite == true;
-  late final sessions = DirectAccountSessions(client, accounts);
+  late final sessions = DirectAccountSessions(
+    client,
+    accounts,
+    // 与监控器共用统一文案状态；独立构造时退回私有实例（行为同字段快照）。
+    locale: locale,
+    strings: strings,
+  );
   String get sourceLabel => switch (connection.source) {
-    PositionSource.direct => '森空岛直连',
-    PositionSource.shared => 'Zipliner 共享定位',
+    PositionSource.direct => strings.sourceDirect,
+    PositionSource.shared => strings.sourceShared,
   };
+
+  /// 语言变化后由 [AppServices] 调用：重译已缓存的状态、警告与错误说明
+  /// （服务端原始报错保持原文），并通知监听的界面刷新文案。
+  @override
+  void notifyStringsChanged() {
+    final builder = _statusBuilder;
+    if (builder != null) status = builder(strings);
+    final warningBuilder = _warningBuilder;
+    if (warningBuilder != null) warning = warningBuilder(strings);
+    final current = problem;
+    if (current != null) {
+      // 分类关键字同时匹配中英文，重译不改变补救动作；retryable/delay
+      // 保留失败时的判定（自动重连行为不随语言变化）。
+      final explained = FriendlyError.explain(current.raw, strings);
+      problem = FriendlyError(
+        title: explained.title,
+        hint: explained.hint,
+        action: explained.action,
+        retryable: current.retryable,
+        retryDelay: current.retryDelay,
+        raw: current.raw,
+      );
+    }
+    notifyListeners();
+  }
+
   final PositionSocket Function() _socketFactory;
 
   /// 自动重连的退避间隔，用完后一直使用最后一项。
@@ -75,7 +148,7 @@ class PositionMonitor extends ChangeNotifier {
 
   // ---- 连接状态 ----
 
-  String status = '未连接';
+  String status = '';
   String? warning;
   final connection = PositionConnection();
   bool get isError => connection.error;
@@ -174,8 +247,10 @@ class PositionMonitor extends ChangeNotifier {
     _timing?.stage('previous_transport_closed');
 
     connection.transition(PositionPhase.connecting);
-    status = automatic ? '正在自动重连...' : '正在连接...';
-    warning = null;
+    _setStatus((s) => automatic ? s.statusReconnecting : s.statusConnecting);
+    // 统一走 _setWarning：连同重译构造器一起清除，否则语言切换会把
+    // 已消失的旧警告重新生成出来。
+    _setWarning(null);
     problem = null;
     policyRequired = false;
     connection.source = PositionSource.direct;
@@ -186,6 +261,10 @@ class PositionMonitor extends ChangeNotifier {
     _notify();
 
     String? failure;
+
+    /// 失败说明的构造器：应用自己生成的失败文案可在语言变化后重译；
+    /// 服务端原始报错保持原文（为 null）。
+    String Function(AppStrings)? failureBuilder;
     bool? retryable;
     RoleSession? authorizingRole;
     try {
@@ -198,7 +277,9 @@ class PositionMonitor extends ChangeNotifier {
         if (run != _runId) return;
         roles = profile.cloudSessions();
         hasTokens = roles.isNotEmpty;
-        if (roles.isEmpty) throw const SklandException('请先在账号管理中绑定游戏账号和角色');
+        if (roles.isEmpty) {
+          throw SklandException(strings.bindRolesFirst);
+        }
         final selected = roles.firstWhere(
           (r) => r.key == selectedRoleKey,
           orElse: () => roles.first,
@@ -212,8 +293,8 @@ class PositionMonitor extends ChangeNotifier {
           roles = const [];
           activeRole = null;
           failedAccounts = const {};
-          status = '未登录';
-          warning = '登录后才能连接坐标同步';
+          _setStatus((s) => s.statusNotLoggedIn);
+          _setWarning((s) => s.warningLoginRequired);
           return;
         }
         final results = await Future.wait(
@@ -229,7 +310,7 @@ class PositionMonitor extends ChangeNotifier {
           throw SklandException(
             failedAccounts.isNotEmpty
                 ? failedAccounts.values.first
-                : '未找到终末地角色',
+                : strings.noEndfieldRoles,
           );
         }
         final defaultAccount = await profile?.guest.defaultAccount();
@@ -241,7 +322,7 @@ class PositionMonitor extends ChangeNotifier {
           ),
         );
         if (failedAccounts.isNotEmpty) {
-          warning = '部分账号登录失败，请在账号管理中重新登录';
+          _setWarning((s) => s.warningSomeAccountsFailed);
         }
       }
       if (run != _runId) return;
@@ -252,7 +333,8 @@ class PositionMonitor extends ChangeNotifier {
       if (!await sessions.policyAgreed(role)) {
         if (run != _runId) return;
         policyRequired = true;
-        failure = '需要同意森空岛位置同步政策';
+        failure = strings.policyRequiredMessage;
+        failureBuilder = (s) => s.policyRequiredMessage;
         return;
       }
       final websocketToken = await sessions.socketToken(role);
@@ -285,7 +367,7 @@ class PositionMonitor extends ChangeNotifier {
           onSyncChanged: _notify,
         )..start();
       }
-      status = '已连接：${role.displayName}，等待坐标...';
+      _setStatus((s) => s.statusConnectedWaiting(role.displayName));
       AppLog.instance.info('已连接 ${role.displayName}');
       _notify();
 
@@ -295,6 +377,7 @@ class PositionMonitor extends ChangeNotifier {
         role: role.binding,
         region: role.region,
         language: client.languageProvider?.call(),
+        strings: strings,
         onSubscribed: () {
           if (run != _runId) return;
           connection.transition(PositionPhase.connected);
@@ -307,31 +390,39 @@ class PositionMonitor extends ChangeNotifier {
       );
       if (run == _runId && reason != null) {
         failure = reason;
+        failureBuilder = null;
         sessions.invalidatePolicy(role);
-        if (RegExp(r'^服务器关闭连接（code="?10002"?）：').hasMatch(reason) ||
-            reason.contains('鉴权信息无效')) {
+        // 断开原因在此边界分类一次：只有凭据被拒（code 10002 / 鉴权信息
+        // 无效等）才刷新角色凭据并保持自动重试；其余原因是否自动重连由
+        // 展示层分类（FriendlyError）决定。
+        if (classifySocketCloseReason(reason) == ServiceErrorKind.auth) {
           sessions.invalidateRoleAccount(role);
           retryable = true;
         }
       }
     } on ApiException catch (e) {
       failure = e.message;
+      failureBuilder = null;
     } on SklandException catch (e) {
       failure = e.message;
+      failureBuilder = null;
       final role = authorizingRole;
       if (run == _runId &&
           role != null &&
           !_refreshedAuthorization &&
-          (FriendlyError.explain(e.message).action == FixAction.relogin ||
-              e.message.contains('鉴权信息无效'))) {
+          // 分类在错误产生处已判定（service_error.dart）：登录失效或凭据
+          // 被拒才刷新角色凭据并自动重试一次。
+          e.kind == ServiceErrorKind.auth) {
         sessions.invalidateRoleAccount(role);
         _refreshedAuthorization = true;
-        failure = '定位服务鉴权中断，正在刷新连接凭证';
+        failure = strings.authRefreshMessage;
+        failureBuilder = (s) => s.authRefreshMessage;
         retryable = true;
       }
     } catch (e, stack) {
       AppLog.instance.error('连接异常', e, stack);
-      failure = '连接失败';
+      failure = strings.connectionFailed;
+      failureBuilder = (s) => s.connectionFailed;
     } finally {
       if (run == _runId) {
         final publisher = _publisher;
@@ -342,16 +433,22 @@ class PositionMonitor extends ChangeNotifier {
         positionReceivedAt = null;
         mapId = null;
         levelId = null;
-        if (failure != null) _fail(failure, retryable: retryable);
+        if (failure != null) {
+          _fail(failure, retryable: retryable, builder: failureBuilder);
+        }
         _notify();
       }
     }
   }
 
-  void _fail(String reason, {bool? retryable}) {
-    status = reason;
+  void _fail(
+    String reason, {
+    bool? retryable,
+    String Function(AppStrings)? builder,
+  }) {
+    _setStatus(builder ?? (_) => reason);
     connection.transition(PositionPhase.failed);
-    final original = FriendlyError.explain(reason);
+    final original = FriendlyError.explain(reason, strings);
     final explained = problem = retryable == null
         ? original
         : FriendlyError(
@@ -396,12 +493,13 @@ class PositionMonitor extends ChangeNotifier {
         mapId = null;
         levelId = null;
         problem = null;
-        status = _openGamePrompt;
-        warning = null;
+        _setStatus((_) => _openGamePrompt);
+        // 同 start()：连同重译构造器一起清除，语言切换后不复活。
+        _setWarning(null);
         _notify();
       }
       if (status != _openGamePrompt) {
-        status = _openGamePrompt;
+        _setStatus((_) => _openGamePrompt);
         problem = null;
         _notify();
       }
@@ -413,7 +511,7 @@ class PositionMonitor extends ChangeNotifier {
     nextRetryAt = _gameDetectedAt!.add(const Duration(seconds: 30));
     if (DateTime.now().isBefore(nextRetryAt!)) {
       connection.transition(PositionPhase.waitingForGame);
-      status = '已检测到终末地游戏，等待启动完成';
+      _setStatus((s) => s.statusGameDetected);
       _notify();
       return false;
     }
@@ -447,7 +545,7 @@ class PositionMonitor extends ChangeNotifier {
     }
     if (level != null && level.isNotEmpty) levelId = level;
     _publisher?.offer(p, mapId, levelId);
-    status = '坐标已更新';
+    _setStatus((s) => s.statusPositionUpdated);
     connection.transition(PositionPhase.connected);
     problem = null;
     _retryAttempt = 0;
@@ -493,7 +591,7 @@ class PositionMonitor extends ChangeNotifier {
       return (
         tokenId: token.id,
         sessions: const <RoleSession>[],
-        error: '加载失败',
+        error: strings.loadFailed,
       );
     }
   }
@@ -543,7 +641,7 @@ class PositionMonitor extends ChangeNotifier {
     positionReceivedAt = null;
     mapId = null;
     levelId = null;
-    status = '已断开';
+    _setStatus((s) => s.statusDisconnectedMessage);
     problem = null;
     _notify();
   }

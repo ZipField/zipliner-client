@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:tf_framework/tf_framework.dart';
 import 'package:zipliner_client/app/app_preferences.dart';
+import 'package:zipliner_client/l10n/app_strings.dart';
 import 'package:zipliner_client/shared/formatting/coordinates.dart';
 
 class TargetCoordinateEditor extends StatefulWidget {
@@ -42,6 +43,7 @@ class _TargetCoordinateEditorState extends State<TargetCoordinateEditor> {
   }
 
   void _save() {
+    final strings = AppStrings.of(context);
     final x = double.tryParse(_x.text.trim());
     final y = double.tryParse(_y.text.trim());
     final z = double.tryParse(_z.text.trim());
@@ -51,7 +53,7 @@ class _TargetCoordinateEditorState extends State<TargetCoordinateEditor> {
         !x.isFinite ||
         !y.isFinite ||
         !z.isFinite) {
-      setState(() => _error = 'X、Y、Z 都需要填写有效数字');
+      setState(() => _error = strings.targetInvalid);
       return;
     }
     Navigator.of(context).pop((clear: false, x: x, y: y, z: z));
@@ -63,12 +65,14 @@ class _TargetCoordinateEditorState extends State<TargetCoordinateEditor> {
       final clipboard = await Clipboard.getData(Clipboard.kTextPlain);
       coordinates = parseCoordinateTriple(clipboard?.text ?? '');
     } catch (_) {
-      if (mounted) setState(() => _error = '无法读取剪贴板');
+      if (mounted) {
+        setState(() => _error = AppStrings.of(context).clipboardReadFailed);
+      }
       return;
     }
     if (!mounted) return;
     if (coordinates == null) {
-      setState(() => _error = '剪贴板里没有可识别的三轴坐标');
+      setState(() => _error = AppStrings.of(context).clipboardNoCoordinates);
       return;
     }
     _x.text = formatUpTo5(coordinates.x);
@@ -79,6 +83,7 @@ class _TargetCoordinateEditorState extends State<TargetCoordinateEditor> {
 
   @override
   Widget build(BuildContext context) {
+    final strings = AppStrings.of(context);
     Widget field(
       String label,
       TextEditingController controller, {
@@ -104,7 +109,7 @@ class _TargetCoordinateEditorState extends State<TargetCoordinateEditor> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Text('输入游戏内目标位置。保存后，坐标浮窗会实时计算当前位置到目标的三维直线距离。'),
+          Text(strings.targetEditorDescription),
           const SizedBox(height: 16),
           Row(
             children: [
@@ -135,18 +140,22 @@ class _TargetCoordinateEditorState extends State<TargetCoordinateEditor> {
             spacing: 8,
             children: [
               TfButton.secondary(
-                label: '粘贴坐标',
+                label: strings.pasteCoordinates,
                 icon: Icons.content_paste,
                 onPressed: _paste,
               ),
               if (widget.initial != null)
                 TfButton.secondary(
-                  label: '清除目标',
+                  label: strings.clearTarget,
                   onPressed: () =>
                       Navigator.of(context)
                           .pop((clear: true, x: 0.0, y: 0.0, z: 0.0)),
                 ),
-              TfButton(label: '保存', icon: Icons.check, onPressed: _save),
+              TfButton(
+                label: strings.save,
+                icon: Icons.check,
+                onPressed: _save,
+              ),
             ],
           ),
         ],

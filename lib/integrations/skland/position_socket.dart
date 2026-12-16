@@ -5,6 +5,7 @@ import 'dart:math';
 
 import 'package:zipliner_client/integrations/skland/skland_client.dart';
 import 'package:zipliner_client/integrations/skland/skland_models.dart';
+import 'package:zipliner_client/l10n/app_strings.dart';
 
 /// 服务端消息类型，数值与后端 `WsMessageType` 相同。
 abstract final class WsMessageType {
@@ -33,7 +34,10 @@ class PositionMessage {
   final String? error;
 
   /// 与后端 `ParseMessage` 相同：解析失败视为远端关闭。
-  static PositionMessage parse(String text) {
+  static PositionMessage parse(
+    String text, [
+    AppStrings strings = const AppStringsZh(),
+  ]) {
     try {
       final root = jsonDecode(text);
       if (root is! Map || root['type'] is! num) return const PositionMessage(0);
@@ -65,24 +69,22 @@ class PositionMessage {
           final message = data is Map ? data['message']?.toString() : null;
           return PositionMessage(
             type,
-            error: code != null
-                ? '服务器关闭连接（code=$code）：${message ?? '无消息'}'
-                : '服务器关闭连接：${message ?? '无消息'}',
+            error: strings.serverClosedConnection(code, message),
           );
         default:
           return PositionMessage(type);
       }
     } catch (_) {
-      return const PositionMessage(
+      return PositionMessage(
         WsMessageType.remoteClose,
-        error: '收到无效的 WebSocket 消息',
+        error: strings.invalidWebSocketMessage,
       );
     }
   }
 
   static double _num(Object? value) {
     if (value is num) return value.toDouble();
-    throw const FormatException('坐标不是数字');
+    throw const FormatException('Coordinate is not a number');
   }
 }
 
@@ -127,7 +129,9 @@ class PositionSocket {
     void Function()? onSubscribed,
     void Function(String raw)? onPositionMessage,
     String? language,
+    AppStrings? strings,
   }) async {
+    final l10n = strings ?? const AppStringsZh();
     _cancelled = false;
     final headers = {'sk-language': ?SklandClient.skLanguage(region, language)};
     final url = SklandClient.wsUrl(region) + path;
@@ -135,7 +139,7 @@ class PositionSocket {
     try {
       socket = await (connector ?? _connect)(url, headers);
     } catch (_) {
-      return _cancelled ? null : '无法连接到定位服务';
+      return _cancelled ? null : l10n.cannotConnectPositionService;
     }
     if (_cancelled) {
       await _closeSocket(socket);
@@ -158,15 +162,18 @@ class PositionSocket {
 
     _finish = finish;
 
-    positionTimer = Timer(initialPositionTimeout, () => finish('30 秒未收到定位坐标'));
+    positionTimer = Timer(
+      initialPositionTimeout,
+      () => finish(l10n.noPositionFor30s),
+    );
     socket.add(_message(WsMessageType.auth, {'token': websocketToken}));
     final subscription = socket.listen(
       (event) {
         if (event is! String) {
-          finish('收到无效的 WebSocket 消息');
+          finish(l10n.invalidWebSocketMessage);
           return;
         }
-        final message = PositionMessage.parse(event);
+        final message = PositionMessage.parse(event, l10n);
         if (message.type == WsMessageType.authAck && !subscribed) {
           subscribed = true;
           socket.add(
@@ -192,11 +199,11 @@ class PositionSocket {
             }
           });
         } else if (message.type == WsMessageType.remoteClose) {
-          finish(message.error ?? 'WebSocket 已关闭');
+          finish(message.error ?? l10n.webSocketClosed);
         }
       },
-      onError: (_) => finish('WebSocket 连接已断开'),
-      onDone: () => finish('WebSocket 已关闭'),
+      onError: (_) => finish(l10n.webSocketDisconnected),
+      onDone: () => finish(l10n.webSocketClosed),
       cancelOnError: true,
     );
 

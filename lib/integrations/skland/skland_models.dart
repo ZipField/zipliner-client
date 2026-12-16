@@ -1,3 +1,6 @@
+import 'package:zipliner_client/l10n/app_strings.dart';
+import 'package:zipliner_client/shared/errors/service_error.dart';
+
 /// 森空岛（国服）与 SKPort（国际服）使用不同的域名与 appCode。
 enum SklandRegion {
   skland,
@@ -8,7 +11,8 @@ enum SklandRegion {
 
   bool get isSkport => this == skport;
 
-  String get label => isSkport ? 'SKPort' : '森空岛';
+  /// 显示名称；森空岛中文名随界面语言变化，SKPort 为固定品牌名。
+  String label(AppStrings strings) => isSkport ? 'SKPort' : strings.sklandName;
 
   /// 与后端 `SklandService.ResolveRegionByServerId` 一致：只有服务器 `1` 属于国服。
   static SklandRegion fromServerId(String? serverId) =>
@@ -63,15 +67,19 @@ class RoleSession {
     this._credential,
     required this.binding,
     this.gameAccountId,
+    this.strings = const AppStringsZh(),
   });
 
   final String tokenId;
   final SklandRegion region;
   final CredentialResult? _credential;
   final String? gameAccountId;
+
+  /// 当前语言文案；用于本机没有保存直连凭据时的错误说明。
+  final AppStrings strings;
   CredentialResult get credential =>
       _credential ??
-      (throw const SklandException('当前角色使用 Zipliner 定位，未在本机保存森空岛凭据。'));
+      (throw SklandException(strings.roleMissingLocalCredential));
   final RoleBinding binding;
 
   String get key => '$tokenId:${binding.serverId}:${binding.roleId}';
@@ -108,14 +116,21 @@ class QrStatus {
 
 /// 森空岛接口返回的业务错误，`message` 可直接展示给用户。
 class SklandException implements Exception {
-  const SklandException(this.message);
+  /// [kind] 缺省时在构造处（错误产生边界）按原文分类一次：服务端原文是
+  /// 未结构化输入，关键词匹配只发生在 [classifyServiceMessage] 一处；
+  /// 已知结构化码的调用方（HTTP 401/403 等）显式传入，内部逻辑直接用类型。
+  SklandException(this.message, {ServiceErrorKind? kind})
+    : kind = kind ?? classifyServiceMessage(message);
 
   final String message;
+
+  /// 报错分类；自动重连/刷新凭据/重新登录等内部逻辑据此触发。
+  final ServiceErrorKind kind;
 
   @override
   String toString() => message;
 }
 
 class SklandNetworkException extends SklandException {
-  const SklandNetworkException(super.message);
+  SklandNetworkException(super.message) : super(kind: ServiceErrorKind.network);
 }

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:zipliner_client/platform/desktop/global_hotkey.dart';
+import 'package:zipliner_client/l10n/app_strings.dart';
 
 class HotkeyCapture extends StatefulWidget {
   const HotkeyCapture({super.key});
@@ -50,17 +51,20 @@ class _HotkeyCaptureState extends State<HotkeyCapture> {
   }
 
   @override
-  Widget build(BuildContext context) => Focus(
-    focusNode: _focus,
-    autofocus: true,
-    onKeyEvent: _onKey,
-    child: Padding(
-      padding: const EdgeInsets.symmetric(vertical: 16),
-      child: Text(
-        _unsupported
-            ? '不支持该按键，请换一个（字母、数字、F1–F24、方向键等）'
-            : '请按下一个键作为切换坐标窗口的快捷键（不支持组合键）',
+  Widget build(BuildContext context) {
+    final strings = AppStrings.of(context);
+    return Focus(
+      focusNode: _focus,
+      autofocus: true,
+      onKeyEvent: _onKey,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 16),
+        child: Text(
+          _unsupported
+              ? strings.hotkeyCaptureUnsupported
+              : strings.hotkeyCapturePrompt,
+        ),
       ),
-    ),
-  );
+    );
+  }
 }

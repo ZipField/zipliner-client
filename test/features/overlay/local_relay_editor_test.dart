@@ -16,6 +16,10 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   const windowChannel = MethodChannel('window_manager');
   setUp(() {
+    // 界面文案断言使用中文目录；测试默认区域是 en，这里固定为 zh。
+    TestWidgetsFlutterBinding.instance.platformDispatcher
+      ..localeTestValue = const Locale('zh')
+      ..localesTestValue = const [Locale('zh')];
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(windowChannel, (call) async {
           if (call.method == 'setPreventClose') return null;
@@ -54,10 +58,8 @@ void main() {
     return (framework, services);
   }
 
-  Finder relayTile() => find.ancestor(
-    of: find.text('本地坐标转发'),
-    matching: find.byType(TfListTile),
-  );
+  Finder relayTile() =>
+      find.ancestor(of: find.text('本地坐标转发'), matching: find.byType(TfListTile));
 
   Finder editorSwitch() => find.descendant(
     of: find.byType(LocalRelayEditor),
@@ -68,11 +70,12 @@ void main() {
     matching: find.text('保存'),
   );
 
-
   Future<void> openEditor(WidgetTester tester) async {
     await tester.ensureVisible(find.text('本地坐标转发'));
     await tester.pumpAndSettle();
-    await tester.tap(find.descendant(of: relayTile(), matching: find.text('设置')));
+    await tester.tap(
+      find.descendant(of: relayTile(), matching: find.text('设置')),
+    );
     await tester.pumpAndSettle();
   }
 

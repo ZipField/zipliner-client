@@ -1,7 +1,15 @@
+import 'package:zipliner_client/l10n/app_strings.dart';
+import 'package:zipliner_client/shared/errors/service_error.dart';
+
 /// 出错后可以一键执行的补救操作。
 enum FixAction { login, relogin, agreePolicy, reconnect }
 
 /// 把森空岛 / 连接层的原始报错翻译成普通用户看得懂的说明。
+///
+/// 服务端报错的语言跟随界面语言（`X-Language` / `sk-language`），因此分类
+/// 先按错误码和英文关键词匹配，再退回中文关键词。关键词表与错误产生处
+/// （api/client 层）的分类共用一份定义（`service_error.dart`），这里只负责
+/// 展示层补救动作与提示文案，不再承担重连/重登的触发判定。
 class FriendlyError {
   const FriendlyError({
     required this.title,
@@ -25,40 +33,53 @@ class FriendlyError {
   /// 原始消息，放进诊断信息便于排查。
   final String raw;
 
-  static FriendlyError explain(String raw) {
+  static FriendlyError explain(
+    String raw, [
+    AppStrings strings = const AppStringsZh(),
+  ]) {
     final text = raw.toLowerCase();
     bool has(String s) => text.contains(s.toLowerCase());
 
     // Keep public upstream messages visible. A position-socket auth rejection
     // is not evidence that the user's Zipliner or game-account login expired.
+    // The "closed the connection" prefix is produced by this app in the UI
+    // language, so both shapes are recognized; the code is language-neutral.
     final socketError = RegExp(
-      r'^服务器关闭连接(?:（code="?(\d+)"?）)?：(.*)$',
+      r'^(?:服务器关闭连接|server closed the connection)\s*'
+      r'(?:（code="?(\d+)"?）|\(code="?(\d+)"?\))?\s*[：:]\s*(.*)$',
       dotAll: true,
+      caseSensitive: false,
     ).firstMatch(raw);
     final upstreamPrefix = RegExp(r'^(森空岛|SKPort)(（(\d+)）)?：').firstMatch(raw);
     final code = int.tryParse(
-      socketError?.group(1) ?? upstreamPrefix?.group(3) ?? '',
+      socketError?.group(1) ??
+          socketError?.group(2) ??
+          upstreamPrefix?.group(3) ??
+          '',
     );
     if (socketError != null || upstreamPrefix != null) {
       final message =
-          (socketError?.group(2) ?? raw.substring(upstreamPrefix!.end)).trim();
+          (socketError?.group(3) ?? raw.substring(upstreamPrefix!.end)).trim();
       if (code == 10003 || message.toLowerCase() == 'kick') {
         return FriendlyError(
           title: message.isEmpty || message.toLowerCase() == 'kick'
-              ? '定位连接已被其他会话接管'
+              ? strings.feSessionTakenOver
               : message,
-          hint: '请关闭有冲突的实时位置连接，再手动重新连接。',
+          hint: strings.feSessionTakenOverHint,
           action: FixAction.reconnect,
           raw: raw,
         );
       }
-      final connectionAuthFailed = code == 10002 || message == '鉴权信息无效';
+      final connectionAuthFailed =
+          code == 10002 || hasCredentialRejectionText(raw);
       return FriendlyError(
-        title: message.isEmpty || message == '无消息' ? '定位服务关闭了连接' : message,
+        title: message.isEmpty || message == strings.feNoMessage
+            ? strings.feConnectionClosedByServer
+            : message,
         hint: code == 19001
-            ? '请确认已登录当前游戏角色，工具会自动重试。'
+            ? strings.feConfirmLoggedInHint
             : connectionAuthFailed
-            ? '请重新连接重试；若仍失败，可在账号管理中重新登录游戏账号。'
+            ? strings.feReconnectOrReloginHint
             : null,
         action: FixAction.reconnect,
         retryable: !connectionAuthFailed,
@@ -68,74 +89,76 @@ class FriendlyError {
     }
     if (has('10003') && has('kick')) {
       return FriendlyError(
-        title: '定位连接被服务端断开',
-        hint: '同一角色的定位可能已被其他会话接管。请关闭有冲突的实时位置连接，再手动重新连接。',
+        title: strings.feSessionTakenOverTitle,
+        hint: strings.feSessionTakenOverLongHint,
         action: FixAction.reconnect,
         raw: raw,
       );
     }
 
-    if (has('未找到终末地角色')) {
+    if (has('未找到终末地角色') ||
+        has('no endfield') ||
+        has('endfield role') ||
+        has('endfield character')) {
       return FriendlyError(
-        title: '这个账号下没有终末地角色',
-        hint: '请先在森空岛 App 里绑定终末地角色，然后点“重新连接”。',
+        title: strings.feNoEndfieldRolesTitle,
+        hint: strings.feNoEndfieldRolesHint,
         action: FixAction.reconnect,
         raw: raw,
       );
     }
-    if (has('位置同步政策') || has('position policy')) {
+    if (hasPolicyText(raw)) {
       return FriendlyError(
-        title: '需要同意森空岛的位置同步政策',
-        hint: '森空岛要求同意相关政策后才会下发坐标。点下面的按钮即可一键同意，效果与在森空岛地图工具里打开“位置同步”相同。',
+        title: strings.fePolicyTitle,
+        hint: strings.fePolicyHint,
         action: FixAction.agreePolicy,
         raw: raw,
       );
     }
-    if (has('token 无效') ||
-        has('已过期') ||
-        has('失效') ||
-        has('鉴权信息无效') ||
-        has('code=10002') ||
-        has('请重新登录') ||
-        has('请求失败: 401') ||
-        has('请求失败: 403')) {
+    if (hasLoginExpiredText(raw)) {
       return FriendlyError(
-        title: '登录已失效',
-        hint: '森空岛的登录会过期，或在别处修改密码后失效。请到“账号管理”里重新登录这个账号。',
+        title: strings.feLoginExpiredTitle,
+        hint: strings.feLoginExpiredHint,
         action: FixAction.relogin,
         raw: raw,
       );
     }
-    if (has('角色不在线') || has('30 秒未收到定位坐标')) {
+    if (has('角色不在线') ||
+        has('player offline') ||
+        has('role offline') ||
+        has('30 秒未收到定位坐标') ||
+        has('no position coordinates') ||
+        has('no coordinates')) {
       return FriendlyError(
-        title: '没有收到坐标',
-        hint: '请先进入游戏并登录这个角色；如果已经在游戏里，请到森空岛 App 的地图工具确认“位置同步”已打开。工具会自动重试。',
+        title: strings.feNoCoordinatesTitle,
+        hint: strings.feNoCoordinatesHint,
         retryable: true,
         retryDelay: const Duration(seconds: 15),
         raw: raw,
       );
     }
-    if (has('无法连接') ||
-        has('超时') ||
-        has('网络') ||
-        has('请求失败: 5') ||
-        has('connection')) {
+    if (hasNetworkText(raw)) {
       return FriendlyError(
-        title: '网络连接失败',
-        hint: '请检查电脑或手机的网络，工具会自动重试。',
+        title: strings.feNetworkTitle,
+        hint: strings.feNetworkHint,
         retryable: true,
         raw: raw,
       );
     }
     if (has('websocket') ||
         has('连接已断开') ||
+        has('disconnected') ||
         has('连接中断') ||
+        has('connection interrupted') ||
         has('定位服务暂时不可用') ||
+        has('position service is temporarily unavailable') ||
         has('服务器关闭连接') ||
-        has('无效的')) {
+        has('closed the connection') ||
+        has('无效的') ||
+        has('invalid')) {
       return FriendlyError(
-        title: '连接中断',
-        hint: '正在自动重连。',
+        title: strings.feConnectionInterrupted,
+        hint: strings.feConnectionInterruptedHint,
         retryable: true,
         raw: raw,
       );

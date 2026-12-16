@@ -10,6 +10,7 @@ import 'package:zipliner_client/app/app_services.dart';
 import 'package:zipliner_client/shared/logging/app_log.dart';
 import 'package:zipliner_client/app/home_shell.dart';
 import 'package:zipliner_client/features/accounts/application/client_accounts.dart';
+import 'package:zipliner_client/l10n/app_strings.dart';
 
 class AccountGate extends StatefulWidget {
   const AccountGate({super.key});
@@ -61,25 +62,26 @@ class _AccountGateState extends State<AccountGate> with WindowListener {
   Future<void> _exit() async {
     if (_closing || !mounted) return;
     _closing = true;
+    final strings = AppStrings.of(context);
     final navigator = Navigator.of(context, rootNavigator: true);
     final progress = DialogRoute<void>(
       context: context,
       barrierDismissible: false,
-      builder: (_) => const PopScope(
+      builder: (_) => PopScope(
         canPop: false,
         child: AlertDialog(
-          title: Text('正在退出…'),
+          title: Text(strings.exitingTitle),
           content: SizedBox(
             width: 360,
             child: Row(
               children: [
-                SizedBox(
+                const SizedBox(
                   width: 24,
                   height: 24,
                   child: CircularProgressIndicator(strokeWidth: 3),
                 ),
-                SizedBox(width: 20),
-                Expanded(child: Text('正在断开连接并清理网络资源，请稍候。')),
+                const SizedBox(width: 20),
+                Expanded(child: Text(strings.exitingBody)),
               ],
             ),
           ),
@@ -107,21 +109,21 @@ class _AccountGateState extends State<AccountGate> with WindowListener {
       final leave = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: const Text('网络驱动未能完全退出'),
+          title: Text(strings.driverExitIncompleteTitle),
           content: SizedBox(
             width: 440,
             child: SingleChildScrollView(
-              child: Text('弱网已停止，但驱动卸载未完成。请退出其他网络工具，必要时重启电脑完成清理。\n\n$error'),
+              child: Text(strings.driverExitIncompleteBody(error.toString())),
             ),
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('留在客户端'),
+              child: Text(strings.stayInClient),
             ),
             FilledButton(
               onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('退出并稍后重启电脑'),
+              child: Text(strings.exitAndRebootLater),
             ),
           ],
         ),
@@ -157,6 +159,7 @@ class _AccountGateState extends State<AccountGate> with WindowListener {
   Widget build(BuildContext context) {
     final accounts = AppScope.of(context).accounts;
     if (accounts == null) return const HomeShell();
+    final strings = AppStrings.of(context);
     return ListenableBuilder(
       listenable: accounts,
       builder: (context, _) {
@@ -178,15 +181,15 @@ class _AccountGateState extends State<AccountGate> with WindowListener {
                       style: Theme.of(context).textTheme.headlineLarge,
                     ),
                     const SizedBox(height: 16),
-                    const Text(
-                      '登录 Zipliner，同步绑定账号并与网站共享实时定位。也可以选择本地模式，凭据仅保存在本机。',
-                    ),
+                    Text(strings.gateIntro),
                     const SizedBox(height: 24),
                     if (accounts.initialized) ...[
                       TextField(
                         controller: _identifier,
                         enabled: !accounts.busy,
-                        decoration: const InputDecoration(labelText: '邮箱或用户名'),
+                        decoration: InputDecoration(
+                          labelText: strings.fieldEmailOrUsername,
+                        ),
                         autofillHints: const [AutofillHints.username],
                       ),
                       const SizedBox(height: 12),
@@ -194,7 +197,9 @@ class _AccountGateState extends State<AccountGate> with WindowListener {
                         controller: _password,
                         enabled: !accounts.busy,
                         obscureText: true,
-                        decoration: const InputDecoration(labelText: '密码'),
+                        decoration: InputDecoration(
+                          labelText: strings.fieldPassword,
+                        ),
                         autofillHints: const [AutofillHints.password],
                       ),
                       const SizedBox(height: 20),
@@ -208,11 +213,11 @@ class _AccountGateState extends State<AccountGate> with WindowListener {
                                 );
                                 _password.clear();
                               },
-                        child: const Text('登录 Zipliner'),
+                        child: Text(strings.signInZipliner),
                       ),
                       TextButton(
                         onPressed: accounts.busy ? null : accounts.enterGuest,
-                        child: const Text('使用本地模式'),
+                        child: Text(strings.useLocalMode),
                       ),
                     ],
                     if (accounts.error != null)
@@ -226,25 +231,25 @@ class _AccountGateState extends State<AccountGate> with WindowListener {
                         ),
                       ),
                     if (!accounts.initialized && accounts.busy)
-                      const Padding(
-                        padding: EdgeInsets.symmetric(vertical: 24),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 24),
                         child: Row(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
-                            SizedBox(
+                            const SizedBox(
                               width: 20,
                               height: 20,
                               child: CircularProgressIndicator(strokeWidth: 2),
                             ),
-                            SizedBox(width: 12),
-                            Text('正在启动，请稍候…'),
+                            const SizedBox(width: 12),
+                            Text(strings.startingWait),
                           ],
                         ),
                       ),
                     if (!accounts.initialized && !accounts.busy)
                       FilledButton(
                         onPressed: accounts.initialize,
-                        child: const Text('重试读取本地档案'),
+                        child: Text(strings.retryLoadLocalProfile),
                       ),
                   ],
                 ),

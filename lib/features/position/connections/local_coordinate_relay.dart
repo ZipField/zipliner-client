@@ -63,9 +63,12 @@ class LocalCoordinateRelay extends ChangeNotifier {
       client.queued++;
       client.sends = client.sends
           .then((_) => client.socket.addStream(Stream<String>.value(raw)))
-          .then((_) => client.queued--, onError: (Object _) {
-            client.queued--;
-          });
+          .then(
+            (_) => client.queued--,
+            onError: (Object _) {
+              client.queued--;
+            },
+          );
     }
   }
 
@@ -113,10 +116,7 @@ class LocalCoordinateRelay extends ChangeNotifier {
 
   Future<void> _listen(int generation) async {
     try {
-      final server = await HttpServer.bind(
-        InternetAddress.loopbackIPv4,
-        port,
-      );
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, port);
       if (generation != _generation) {
         server.close(force: true);
         return;

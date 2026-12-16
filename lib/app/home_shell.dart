@@ -15,6 +15,7 @@ import 'package:zipliner_client/features/position/presentation/position_page.dar
 import 'package:zipliner_client/features/weak_network/weak_network_page.dart';
 import 'package:zipliner_client/features/seam/seam_page.dart';
 import 'package:zipliner_client/features/weak_network/weak_network_controller.dart';
+import 'package:zipliner_client/l10n/app_strings.dart';
 
 /// 顶层导航。窄屏为底部导航栏，宽屏（桌面）自动切换为侧边导航栏。
 class HomeShell extends StatefulWidget {
@@ -25,19 +26,29 @@ class HomeShell extends StatefulWidget {
 }
 
 class _HomeShellState extends State<HomeShell> {
-  static const _tabs = [
+  List<({String label, IconData icon, IconData selectedIcon})> _tabs(
+    AppStrings strings,
+  ) => [
     (
-      label: '坐标',
+      label: strings.navCoordinates,
       icon: Icons.my_location_outlined,
       selectedIcon: Icons.my_location,
     ),
     (
-      label: '弱网',
+      label: strings.navWeakNetwork,
       icon: Icons.network_check_outlined,
       selectedIcon: Icons.network_check,
     ),
-    (label: '蹭缝', icon: Icons.height_outlined, selectedIcon: Icons.height),
-    (label: '设置', icon: Icons.settings_outlined, selectedIcon: Icons.settings),
+    (
+      label: strings.navSeam,
+      icon: Icons.height_outlined,
+      selectedIcon: Icons.height,
+    ),
+    (
+      label: strings.navSettings,
+      icon: Icons.settings_outlined,
+      selectedIcon: Icons.settings,
+    ),
   ];
 
   int _index = 0;
@@ -68,18 +79,17 @@ class _HomeShellState extends State<HomeShell> {
     final revision = _weakNetwork!.driverHelpRevision;
     if (!mounted || revision <= _shownDriverHelp) return;
     _shownDriverHelp = revision;
+    final strings = AppStrings.of(context);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       showTfDialog<void>(
         context,
-        title: '网络驱动加载失败',
-        content: const SizedBox(
+        title: strings.driverLoadFailedTitle,
+        content: SizedBox(
           width: 480,
-          child: SingleChildScrollView(
-            child: Text(WeakNetworkController.driverHelp),
-          ),
+          child: SingleChildScrollView(child: Text(_weakNetwork!.driverHelp)),
         ),
-        actions: const [TfDialogAction(label: '知道了')],
+        actions: [TfDialogAction(label: strings.gotIt)],
       );
     });
   }
@@ -122,7 +132,8 @@ class _HomeShellState extends State<HomeShell> {
 
   @override
   Widget build(BuildContext context) {
-    final tab = _tabs[_index];
+    final tabs = _tabs(AppStrings.of(context));
+    final tab = tabs[_index];
     final page = switch (_index) {
       0 => const PositionPage(),
       1 => const WeakNetworkPage(),
@@ -140,7 +151,7 @@ class _HomeShellState extends State<HomeShell> {
       selectedIndex: _index,
       onDestinationSelected: (index) => setState(() => _index = index),
       destinations: [
-        for (final t in _tabs)
+        for (final t in tabs)
           TfNavDestination(
             icon: t.icon,
             selectedIcon: t.selectedIcon,

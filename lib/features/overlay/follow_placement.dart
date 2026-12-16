@@ -1,6 +1,11 @@
 import 'dart:ui';
 
-/// 坐标窗跟随游戏窗口时的显示位置，文字与原工具一致。
+import 'package:zipliner_client/l10n/app_strings.dart';
+
+/// 悬浮窗跟随游戏窗口时的显示位置。
+///
+/// [zhLabel] 与原工具的中文文案一致，仅用于解析旧档案里的显示位置；
+/// 界面显示用 [label]，随界面语言变化。
 enum FollowPosition {
   top('正上'),
   topRight('右上'),
@@ -11,12 +16,24 @@ enum FollowPosition {
   left('正左'),
   topLeft('左上');
 
-  const FollowPosition(this.label);
+  const FollowPosition(this.zhLabel);
 
-  final String label;
+  /// 旧档案（原工具 settings.json）可能保存的中文位置名。
+  final String zhLabel;
+
+  String label(AppStrings strings) => switch (this) {
+    top => strings.placementTop,
+    topRight => strings.placementTopRight,
+    right => strings.placementRight,
+    bottomRight => strings.placementBottomRight,
+    bottom => strings.placementBottom,
+    bottomLeft => strings.placementBottomLeft,
+    left => strings.placementLeft,
+    topLeft => strings.placementTopLeft,
+  };
 
   static FollowPosition parse(String value) => values.firstWhere(
-    (p) => p.name == value || p.label == value,
+    (p) => p.name == value || p.zhLabel == value,
     orElse: () => top,
   );
 
@@ -26,7 +43,7 @@ enum FollowPosition {
   bool get allowsNegativeVertical => this == left || this == right;
 }
 
-/// 照搬 `FollowWindowPlacement.Calculate`，返回坐标窗左上角。
+/// 照搬 `FollowWindowPlacement.Calculate`，返回悬浮窗左上角。
 abstract final class FollowWindowPlacement {
   static const baseMargin = 8.0;
 

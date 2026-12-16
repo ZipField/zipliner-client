@@ -6,6 +6,7 @@ import 'package:zipliner_client/shared/http/api_exception.dart';
 import 'package:zipliner_client/app/app_services.dart';
 import 'package:zipliner_client/features/accounts/storage/token_store.dart';
 import 'package:zipliner_client/integrations/skland/skland_models.dart';
+import 'package:zipliner_client/l10n/app_strings.dart';
 
 class ManagedGameAccount {
   const ManagedGameAccount({
@@ -34,6 +35,9 @@ class GameAccountsController extends ChangeNotifier {
     services.monitor.addListener(_changed);
   }
   final AppServices services;
+
+  /// 当前语言文案，直接取自服务组合根并随语言偏好更新。
+  AppStrings get strings => services.strings;
   List<StoredToken> _tokens = [];
   final _localRoles = <String, List<RoleSession>>{};
   final _localErrors = <String, String>{};
@@ -59,7 +63,7 @@ class GameAccountsController extends ChangeNotifier {
               for (final r in profile.gameRoles.where(
                 (r) => r.accountId == a.id,
               ))
-                r.session(a.region),
+                r.session(a.region, strings),
             ],
           ),
       ];
@@ -72,7 +76,7 @@ class GameAccountsController extends ChangeNotifier {
               ? _rolesFor(token.id).map((r) => r.displayName).join('、')
               : token.label?.isNotEmpty == true
               ? token.label!
-              : token.region.label,
+              : token.region.label(strings),
           region: token.region,
           localToken: token,
           isDefault: token.id == _defaultAccount,
@@ -128,10 +132,17 @@ class GameAccountsController extends ChangeNotifier {
             String? failure;
             if (roles.isEmpty || force) {
               try {
-                if (force) services.monitor.sessions.invalidateAccount(token.id, cloud: false);
+                if (force) {
+                  services.monitor.sessions.invalidateAccount(
+                    token.id,
+                    cloud: false,
+                  );
+                }
                 roles = await services.monitor.sessions.local(token);
               } catch (e) {
-                failure = e is SklandException ? e.message : '暂时无法读取角色，请重试。';
+                failure = e is SklandException
+                    ? e.message
+                    : strings.readRolesFailed;
               }
             }
             if (_disposed || revision != _revision) return;
@@ -252,7 +263,7 @@ class GameAccountsController extends ChangeNotifier {
       ? e.message
       : e is SklandException
       ? e.message
-      : '账号操作未完成，请重试。';
+      : strings.accountOperationIncomplete;
   void _changed() {
     if (!_disposed) notifyListeners();
   }

@@ -13,6 +13,7 @@ import 'package:zipliner_client/features/accounts/storage/token_store.dart';
 import 'package:zipliner_client/integrations/skland/skland_client.dart';
 import 'package:zipliner_client/integrations/skland/skland_models.dart';
 import 'package:zipliner_client/app/app_theme.dart';
+import 'package:zipliner_client/l10n/app_strings.dart';
 import 'package:zipliner_client/features/overlay/desktop_overlay.dart';
 import 'package:zipliner_client/platform/desktop/game_window_locator.dart';
 import 'package:zipliner_client/features/overlay/overlay_view.dart';
@@ -52,7 +53,11 @@ Future<void> runCoordinateWindow(List<String> arguments) async {
     ],
     store: TfMemoryPreferenceStore(initialPreferences),
   );
-  final monitor = _DisplayMonitor()..update(first);
+  final strings = appStringsForLocale(
+    framework.preferences.get(TfPreferenceKeys.locale),
+  );
+  var locale = framework.preferences.get(TfPreferenceKeys.locale);
+  final monitor = _DisplayMonitor(strings: strings)..update(first);
   final overlay = DesktopOverlay.window(
     framework.preferences,
     locator: GameWindowLocator(
@@ -61,6 +66,7 @@ Future<void> runCoordinateWindow(List<String> arguments) async {
           framework.preferences.get(AppPreferences.gameExecutable),
     ),
     onReturn: () => send({'event': 'return_main'}),
+    strings: strings,
   );
   await overlay.updatePresentation(first);
   String? lastWarning;
@@ -69,18 +75,21 @@ Future<void> runCoordinateWindow(List<String> arguments) async {
     lastWarning = overlay.warning;
     send({'event': 'warning', 'message': lastWarning});
   });
-  await windowManager.setTitle('Zipliner Client · 悬浮窗');
+  await windowManager.setTitle(strings.overlayWindowTitle);
   await overlay.initialize();
   await overlay.open();
   runApp(
     TfApp(
       framework: framework,
-      title: 'Zipliner Client · 悬浮窗',
-      locale: const Locale('zh'),
+      title: strings.overlayWindowTitle,
       home: Material(
         type: MaterialType.transparency,
         child: OverlayView(overlay: overlay, monitor: monitor),
       ),
+      localizationsDelegates: const [AppStringsDelegate()],
+      // 未支持系统语言回退中文（与服务层同一口径），见
+      // [ziplinerSupportedLocales]。
+      supportedLocales: ziplinerSupportedLocales,
       builder: (context, child) =>
           Theme(data: refineTheme(Theme.of(context)), child: child!),
     ),
@@ -93,6 +102,16 @@ Future<void> runCoordinateWindow(List<String> arguments) async {
       if (message['command'] != 'snapshot') continue;
       if (message['preferences'] case final Map values) {
         await framework.preferences.import(values.cast<String, Object?>());
+        // 语言偏好随快照同步：更新本进程的服务层文案（浮窗标题、状态回
+        // 退文案与跟随提示）；界面文案由 TfApp 按偏好自动切换。
+        final preference = framework.preferences.get(TfPreferenceKeys.locale);
+        if (preference != locale) {
+          locale = preference;
+          final updated = appStringsForLocale(preference);
+          monitor.strings = updated;
+          overlay.strings = updated;
+          unawaited(windowManager.setTitle(updated.overlayWindowTitle));
+        }
       }
       await overlay.updatePresentation(
         message,
@@ -110,10 +129,11 @@ Future<void> runCoordinateWindow(List<String> arguments) async {
 }
 
 class _DisplayMonitor extends PositionMonitor {
-  _DisplayMonitor()
+  _DisplayMonitor({required AppStrings strings})
     : super(
-        client: SklandClient(),
+        client: SklandClient(strings: strings),
         tokens: TokenRepository(MemoryTokenStore()),
+        strings: strings,
       );
 
   void update(Map<String, dynamic> message) {
@@ -125,7 +145,11 @@ class _DisplayMonitor extends PositionMonitor {
             (p[1] as num).toDouble(),
             (p[2] as num).toDouble(),
           );
-    status = message['status'] as String? ?? '未连接';
+    // 状态已在主进程按界面语言翻译好；不走重译构造器（显示进程没有
+    // 语言切换流程）。
+    setStatusFromSnapshot(
+      message['status'] as String? ?? strings.statusDisconnected,
+    );
     connection.transition(
       PositionPhase.values
               .where((phase) => phase.name == message['connectionPhase'])

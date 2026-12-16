@@ -21,7 +21,7 @@ class GameAccountLoginClient {
     if (_ownerId == null ||
         services.accounts?.isCloud != true ||
         services.accounts?.identity?.id != _ownerId) {
-      throw const SklandException('Zipliner 登录状态已变更，请重新打开绑定页面。');
+      throw SklandException(services.strings.ziplinerStateChanged);
     }
   }
 
@@ -83,7 +83,7 @@ class GameAccountLoginClient {
         body: {'migrationToken': proof['migrationToken']},
       );
     } else if (proof['canonicalAccountId'] != services.accounts!.identity?.id) {
-      throw const SklandException('该游戏账号已绑定至其他 Zipliner 账号。');
+      throw SklandException(services.strings.alreadyBoundOther);
     }
     return null;
   }

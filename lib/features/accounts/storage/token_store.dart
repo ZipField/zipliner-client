@@ -4,6 +4,8 @@ import 'dart:math';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'package:zipliner_client/integrations/skland/skland_models.dart';
+import 'package:zipliner_client/l10n/app_locale.dart';
+import 'package:zipliner_client/l10n/app_strings.dart';
 
 class StoredToken {
   const StoredToken({
@@ -103,9 +105,16 @@ class MemoryTokenStore implements TokenStore {
 
 /// 对 [TokenStore] 的增删封装；同一 token 重复添加时不会产生重复项。
 class TokenRepository {
-  TokenRepository(this._store);
+  TokenRepository(this._store, {AppStrings? strings, AppLocale? locale})
+    : _locale = locale ?? AppLocale(strings ?? const AppStringsZh());
 
   final TokenStore _store;
+
+  /// 统一文案状态；独立构造时持有私有实例，组合根传入共享实例后跟随语言。
+  final AppLocale _locale;
+
+  /// 当前语言文案（按需从 [_locale] 读取，语言变化后自动是新值）。
+  AppStrings get strings => _locale.strings;
 
   Future<void> _writes = Future.value();
   Future<T> _mutate<T>(Future<T> Function() action) {
@@ -125,7 +134,7 @@ class TokenRepository {
   Future<StoredToken> add(String token, SklandRegion region) =>
       _mutate(() async {
         final trimmed = token.trim();
-        if (trimmed.isEmpty) throw const SklandException('token 为空');
+        if (trimmed.isEmpty) throw SklandException(strings.tokenEmpty);
         final tokens = await _store.load();
         for (final existing in tokens) {
           if (existing.token == trimmed) return existing;
@@ -143,7 +152,7 @@ class TokenRepository {
   /// Cloud account IDs must remain stable across credential provisioning.
   Future<void> put(StoredToken token) => _mutate(() async {
     if (token.id.isEmpty || token.token.trim().isEmpty) {
-      throw const SklandException('账号凭据为空');
+      throw SklandException(strings.credentialEmpty);
     }
     final tokens = await _store.load();
     await _store.save([
@@ -164,7 +173,7 @@ class TokenRepository {
   Future<void> replace(String id, String token, SklandRegion region) =>
       _mutate(() async {
         final trimmed = token.trim();
-        if (trimmed.isEmpty) throw const SklandException('token 为空');
+        if (trimmed.isEmpty) throw SklandException(strings.tokenEmpty);
         final tokens = await _store.load();
         await _store.save([
           for (final t in tokens)

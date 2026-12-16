@@ -7,6 +7,14 @@ import 'package:zipliner_client/app/startup.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  setUp(() {
+    // 回归：启动弹窗在中文（非 en）环境下曾因缺少 MaterialLocalizations
+    // 而构建崩溃（MaterialLocalizations.of 的空断言）。固定 zh 复现该条件。
+    TestWidgetsFlutterBinding.instance.platformDispatcher
+      ..localeTestValue = const Locale('zh')
+      ..localesTestValue = const [Locale('zh')];
+  });
+
   testWidgets('renders while initialization is pending and then swaps to app', (
     tester,
   ) async {
@@ -20,6 +28,8 @@ void main() {
         },
       ),
     );
+    expect(tester.takeException(), isNull);
+    expect(find.byType(AlertDialog), findsOneWidget);
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
     expect(loads, 1, reason: 'loading starts after the first frame');
 
@@ -32,8 +42,13 @@ void main() {
   testWidgets('shows retry after initialization fails', (tester) async {
     final attempts = <Completer<Widget>>[];
     var loads = 0;
+    // 只吞掉故意注入的启动失败 StateError；其他异常（例如组件构建崩溃）
+    // 仍交给默认处理器，让测试失败。
     final originalErrorHandler = FlutterError.onError;
-    FlutterError.onError = (_) {};
+    FlutterError.onError = (details) {
+      if (details.exception is StateError) return;
+      originalErrorHandler?.call(details);
+    };
     addTearDown(() => FlutterError.onError = originalErrorHandler);
 
     await tester.pumpWidget(
@@ -47,6 +62,7 @@ void main() {
       ),
     );
     await tester.pump();
+    expect(tester.takeException(), isNull);
     attempts.single.completeError(StateError('startup failed'));
     await tester.pumpAndSettle();
     expect(find.byType(TextButton), findsOneWidget);

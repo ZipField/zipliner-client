@@ -8,6 +8,7 @@ import 'package:zipliner_client/integrations/skland/skland_models.dart';
 import 'package:zipliner_client/shared/http/api_exception.dart';
 
 import 'package:zipliner_client/features/accounts/presentation/login/login_error.dart';
+import 'package:zipliner_client/l10n/app_strings.dart';
 
 class QrLogin extends StatefulWidget {
   const QrLogin({super.key, required this.client, required this.onToken});
@@ -25,7 +26,7 @@ class _QrLoginState extends State<QrLogin> {
   static const _networkRetry = Duration(seconds: 4);
 
   QrSession? _session;
-  String _status = '正在生成二维码...';
+  String _status = '';
   bool _error = false;
   bool _confirmed = false;
   Timer? _timer;
@@ -34,7 +35,10 @@ class _QrLoginState extends State<QrLogin> {
   @override
   void initState() {
     super.initState();
-    _start();
+    // AppStrings.of 需要 Localizations，推迟到首帧之后。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _start();
+    });
   }
 
   @override
@@ -46,10 +50,11 @@ class _QrLoginState extends State<QrLogin> {
 
   Future<void> _start() async {
     final generation = ++_generation;
+    final strings = AppStrings.of(context);
     _timer?.cancel();
     setState(() {
       _session = null;
-      _status = '正在生成二维码...';
+      _status = strings.qrGenerating;
       _error = false;
       _confirmed = false;
     });
@@ -59,12 +64,12 @@ class _QrLoginState extends State<QrLogin> {
       if (!mounted || generation != _generation) return;
       setState(() {
         _session = session;
-        _status = '请使用森空岛扫码';
+        _status = strings.qrScanPrompt;
       });
       _schedulePoll(generation, session, _pollInterval);
     } catch (e) {
       if (mounted && generation == _generation) {
-        _fail(loginErrorMessage(e, '扫码登录失败'));
+        _fail(loginErrorMessage(e, strings.qrLoginFailed));
       }
     }
   }
@@ -74,6 +79,7 @@ class _QrLoginState extends State<QrLogin> {
   }
 
   Future<void> _poll(int generation, QrSession session) async {
+    final strings = AppStrings.of(context);
     try {
       final status = await widget.client.pollQrStatus(session.scanId);
       if (!mounted || generation != _generation) return;
@@ -83,27 +89,29 @@ class _QrLoginState extends State<QrLogin> {
           setState(
             () => _status =
                 status.message ??
-                (status.state == QrState.pendingScan ? '等待扫码' : '等待确认'),
+                (status.state == QrState.pendingScan
+                    ? strings.qrWaitingScan
+                    : strings.qrWaitingConfirm),
           );
           _schedulePoll(generation, session, _pollInterval);
         case QrState.confirmed:
           setState(() {
             _confirmed = true;
-            _status = '已确认，正在登录…';
+            _status = strings.qrConfirmed;
           });
           widget.onToken(status.token ?? '');
         case QrState.error:
-          _fail(status.message ?? '扫码状态异常');
+          _fail(status.message ?? strings.qrStatusError);
       }
     } catch (e) {
       if (!mounted || generation != _generation) return;
       if (e is SklandNetworkException ||
           e is ApiException &&
               (e.isNetworkError || (e.statusCode ?? 0) >= 500)) {
-        setState(() => _status = '暂时无法查询扫码状态，正在重试…');
+        setState(() => _status = strings.qrPollRetry);
         _schedulePoll(generation, session, _networkRetry);
       } else {
-        _fail(loginErrorMessage(e, '扫码登录失败'));
+        _fail(loginErrorMessage(e, strings.qrLoginFailed));
       }
     }
   }
@@ -120,6 +128,7 @@ class _QrLoginState extends State<QrLogin> {
   @override
   Widget build(BuildContext context) {
     final session = _session;
+    final strings = AppStrings.of(context);
     return TfCard(
       child: Column(
         children: [
@@ -153,15 +162,19 @@ class _QrLoginState extends State<QrLogin> {
           const SizedBox(height: 4),
           if (!_error && !_confirmed && session != null)
             Text(
-              '打开森空岛 App，点首页左上角的“扫一扫”，扫描上面的二维码并在手机上确认。',
+              strings.qrInstruction,
               textAlign: TextAlign.center,
               style: Theme.of(context).textTheme.bodySmall,
             ),
           const SizedBox(height: 12),
           _error
-              ? TfButton(label: '刷新二维码', icon: Icons.refresh, onPressed: _start)
+              ? TfButton(
+                  label: strings.refreshQrCode,
+                  icon: Icons.refresh,
+                  onPressed: _start,
+                )
               : TfButton.secondary(
-                  label: '刷新二维码',
+                  label: strings.refreshQrCode,
                   icon: Icons.refresh,
                   onPressed: session == null || _confirmed ? null : _start,
                 ),

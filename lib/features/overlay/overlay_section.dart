@@ -11,6 +11,7 @@ import 'package:zipliner_client/platform/desktop/game_window_picker.dart';
 import 'package:zipliner_client/features/overlay/follow_placement.dart';
 import 'package:zipliner_client/app/app_preferences.dart';
 import 'package:zipliner_client/app/app_theme.dart';
+import 'package:zipliner_client/l10n/app_strings.dart';
 import 'package:zipliner_client/shared/widgets/section_body.dart';
 import 'package:zipliner_client/shared/formatting/coordinates.dart';
 
@@ -26,6 +27,7 @@ class OverlaySection extends StatelessWidget {
 
   Future<void> _captureHotkey(BuildContext context) async {
     final weakNetwork = AppScope.of(context).weakNetwork;
+    final strings = AppStrings.of(context);
     final wasSuspended = weakNetwork.hotkeys.suspended;
     final wasPaused = overlay.hotkeyPaused;
     weakNetwork.hotkeys.suspended = true;
@@ -34,9 +36,9 @@ class OverlaySection extends StatelessWidget {
     try {
       result = await showTfDialog<({PhysicalKeyboardKey key, String label})>(
         context,
-        title: '设置快捷键',
+        title: strings.setHotkey,
         content: const HotkeyCapture(),
-        actions: const [TfDialogAction(label: '取消')],
+        actions: [TfDialogAction(label: strings.cancel)],
       );
     } finally {
       overlay.hotkeyPaused = wasPaused;
@@ -48,26 +50,32 @@ class OverlaySection extends StatelessWidget {
           weakNetwork.toggleHotkey,
           weakNetwork.releaseHotkey,
         ].any((binding) => binding.overlapsSingleKey(result!.key))) {
-      showTfToast(context, '该按键已用于弱网，请换一个按键', type: TfToastType.warning);
+      showTfToast(
+        context,
+        AppStrings.of(context).wnHotkeyUsedByWeakNetwork,
+        type: TfToastType.warning,
+      );
       return;
     }
     await AppPreferences.setHotkey(prefs, result.key, result.label);
     overlay.registerHotkey();
   }
 
-  /// 坐标窗独立显示，主界面始终保留。
+  /// 悬浮窗独立显示，主界面始终保留。
   Future<void> _open(BuildContext context) async {
     if (!prefs.get(AppPreferences.overlayHintShown)) {
+      final strings = AppStrings.of(context);
       final hotkey = AppPreferences.hotkeyOf(prefs).label;
       final follow = overlay.follow;
       await showTfAlert(
         context,
-        title: '坐标窗口怎么用',
+        title: strings.overlayHintTitle,
         message:
-            '打开独立的坐标小窗，主界面仍然保留，可从任务栏打开。\n\n'
-            '按 $hotkey 显示或隐藏坐标窗。'
-            '${follow ? '\n\n已开启“跟随游戏窗口”：坐标窗会贴在游戏窗口上，鼠标可以穿透。' : '\n\n可以拖动小窗调整位置。'}',
-        buttonLabel: '知道了',
+            strings.overlayHintBody(hotkey) +
+            (follow
+                ? strings.overlayHintFollowSuffix
+                : strings.overlayHintDragSuffix),
+        buttonLabel: strings.gotIt,
       );
       await prefs.set(AppPreferences.overlayHintShown, true);
     }
@@ -75,14 +83,15 @@ class OverlaySection extends StatelessWidget {
   }
 
   Future<void> _choosePosition(BuildContext context) async {
+    final strings = AppStrings.of(context);
     final current = AppPreferences.position(prefs);
     final chosen = await showTfActionSheet<FollowPosition>(
       context,
-      title: '显示位置',
+      title: strings.displayPositionTitle,
       actions: [
         for (final p in FollowPosition.values)
           TfSheetAction(
-            label: p.label,
+            label: p.label(strings),
             value: p,
             icon: p == current ? Icons.check : null,
           ),
@@ -94,14 +103,15 @@ class OverlaySection extends StatelessWidget {
   }
 
   Future<void> _editTarget(BuildContext context) async {
+    final strings = AppStrings.of(context);
     final result =
         await showTfDialog<({bool clear, double x, double y, double z})>(
           context,
-          title: '目标坐标',
+          title: strings.targetCoordinateTitle,
           content: TargetCoordinateEditor(
             initial: AppPreferences.target(prefs),
           ),
-          actions: const [TfDialogAction(label: '取消')],
+          actions: [TfDialogAction(label: strings.cancel)],
         );
     if (result == null) return;
     if (result.clear) {
@@ -117,15 +127,16 @@ class OverlaySection extends StatelessWidget {
   }
 
   Future<void> _editRelay(BuildContext context) async {
+    final strings = AppStrings.of(context);
     final relay = AppScope.of(context).relay;
     final result = await showTfDialog<({bool enabled, int port})>(
       context,
-      title: '本地坐标转发',
+      title: strings.localRelayTitle,
       content: LocalRelayEditor(
         enabled: prefs.get(AppPreferences.relayEnabled),
         port: prefs.get(AppPreferences.relayPort),
       ),
-      actions: const [TfDialogAction(label: '取消')],
+      actions: [TfDialogAction(label: strings.cancel)],
     );
     if (result == null || !context.mounted) return;
     await prefs.set(AppPreferences.relayEnabled, result.enabled);
@@ -133,15 +144,17 @@ class OverlaySection extends StatelessWidget {
     relay.configure(enabled: result.enabled, port: result.port);
   }
 
-  String _relaySubtitle(LocalCoordinateRelay relay) => switch (relay.status) {
-    RelayStatus.off => '未开启；开启后本机其他工具可以获取坐标',
-    RelayStatus.portInUse => '端口 ${relay.port} 已被其他程序占用，其他工具暂时连不上',
-    RelayStatus.failed => '无法使用端口 ${relay.port}，其他工具暂时连不上',
-    RelayStatus.waiting || RelayStatus.listening => relay.address,
-  };
+  String _relaySubtitle(LocalCoordinateRelay relay, AppStrings strings) =>
+      switch (relay.status) {
+        RelayStatus.off => strings.relayOff,
+        RelayStatus.portInUse => strings.relayPortInUse(relay.port),
+        RelayStatus.failed => strings.relayPortFailed(relay.port),
+        RelayStatus.waiting || RelayStatus.listening => relay.address,
+      };
 
   @override
   Widget build(BuildContext context) {
+    final strings = AppStrings.of(context);
     final hotkey = AppPreferences.hotkeyOf(prefs);
     final follow = prefs.get(AppPreferences.followGame);
     final position = AppPreferences.position(prefs);
@@ -181,12 +194,12 @@ class OverlaySection extends StatelessWidget {
     );
 
     return TfSection(
-      title: '坐标显示',
-      footer: '坐标窗独立显示，主界面始终保留；按 ${hotkey.label} 显示或隐藏坐标窗。',
+      title: strings.overlaySectionTitle,
+      footer: strings.overlaySectionFooter(hotkey.label),
       children: [
         TfListTile(
           leading: const Icon(Icons.picture_in_picture_alt_outlined),
-          title: const Text('在悬浮窗显示坐标'),
+          title: Text(strings.showCoordinatesInOverlay),
           trailing: TfSwitch(
             value: overlay.active,
             onChanged: (value) async {
@@ -200,39 +213,43 @@ class OverlaySection extends StatelessWidget {
         ),
         TfListTile(
           leading: const Icon(Icons.flag_outlined),
-          title: const Text('目标坐标'),
+          title: Text(strings.targetCoordinateTitle),
           subtitle: Text(
             target == null
-                ? '未设置；设置后浮窗底部会显示目标和三维直线距离'
-                : 'X ${formatUpTo5(target.x)} · Y ${formatUpTo5(target.y)} · Z ${formatUpTo5(target.z)}\n浮窗底部实时显示三维直线距离',
+                ? strings.targetNotSet
+                : strings.targetSet(
+                    formatUpTo5(target.x),
+                    formatUpTo5(target.y),
+                    formatUpTo5(target.z),
+                  ),
           ),
           trailing: TfButton.secondary(
-            label: target == null ? '设置' : '修改',
+            label: target == null ? strings.setup : strings.edit,
             onPressed: () => _editTarget(context),
           ),
         ),
         TfListTile(
           leading: const Icon(Icons.hub_outlined),
-          title: const Text('本地坐标转发'),
-          subtitle: Text(_relaySubtitle(AppScope.of(context).relay)),
+          title: Text(strings.localRelayTitle),
+          subtitle: Text(_relaySubtitle(AppScope.of(context).relay, strings)),
           trailing: TfButton.secondary(
-            label: '设置',
+            label: strings.setup,
             onPressed: () => _editRelay(context),
           ),
         ),
         TfListTile(
           leading: const Icon(Icons.keyboard_outlined),
-          title: const Text('快捷键'),
+          title: Text(strings.hotkeyTitle),
           subtitle: Text(hotkey.label, style: AppFonts.monoStyle(null)),
           trailing: TfButton.secondary(
-            label: '设置快捷键',
+            label: strings.setHotkey,
             onPressed: () => _captureHotkey(context),
           ),
         ),
         if (overlay.followSupported) ...[
           TfListTile(
             leading: const Icon(Icons.window_outlined),
-            title: const Text('游戏窗口'),
+            title: Text(strings.gameWindowTitle),
             subtitle: Text(
               prefs
                   .get(AppPreferences.gameExecutable)
@@ -254,7 +271,7 @@ class OverlaySection extends StatelessWidget {
                 if (context.mounted) {
                   showTfToast(
                     context,
-                    '切换窗口失败：$error',
+                    strings.switchWindowFailed(error.toString()),
                     type: TfToastType.error,
                   );
                 }
@@ -263,8 +280,8 @@ class OverlaySection extends StatelessWidget {
           ),
           TfListTile(
             leading: const Icon(Icons.filter_center_focus),
-            title: const Text('跟随游戏窗口'),
-            subtitle: const Text('让悬浮窗跟随所选游戏窗口'),
+            title: Text(strings.followGameWindow),
+            subtitle: Text(strings.followGameWindowSubtitle),
             trailing: TfSwitch(
               value: follow,
               onChanged: (value) async {
@@ -276,13 +293,13 @@ class OverlaySection extends StatelessWidget {
           if (follow) ...[
             TfListTile(
               leading: const Icon(Icons.open_with),
-              title: const Text('显示位置'),
-              subtitle: Text(position.label),
+              title: Text(strings.displayPositionTitle),
+              subtitle: Text(position.label(strings)),
               trailing: const Icon(Icons.chevron_right),
               onTap: () => _choosePosition(context),
             ),
             slider(
-              '左右偏移',
+              strings.offsetHorizontal,
               offset.h,
               position.allowsNegativeHorizontal,
               (v) => AppPreferences.setOffset(
@@ -292,7 +309,7 @@ class OverlaySection extends StatelessWidget {
               ),
             ),
             slider(
-              '上下偏移',
+              strings.offsetVertical,
               offset.v,
               position.allowsNegativeVertical,
               (v) => AppPreferences.setOffset(

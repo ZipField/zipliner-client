@@ -12,26 +12,44 @@ Future<String> buildDiagnostics(
   TfFramework framework,
 ) async {
   final monitor = services.monitor;
+  final strings = services.strings;
   final accounts = await services.tokens.list();
   final lines = <String>[
     '${AppInfo.name} ${AppInfo.version}',
-    '系统：${Platform.operatingSystem} ${Platform.operatingSystemVersion}',
-    '语言：${Platform.localeName}',
-    '组件库：${framework.activeDesignSystem.displayName}',
-    '账号数：${accounts.length}，登录失败：${monitor.failedAccounts.length}',
-    '状态：${monitor.status}${monitor.isError ? '（错误）' : ''}',
-    '定位来源：${monitor.sourceLabel}，阶段：${monitor.phase.name}，更新序号：${monitor.positionRevision}',
-    '最近坐标：${monitor.positionReceivedAt?.toIso8601String() ?? "无实时坐标"}',
+    strings.diagnosticsSystem(
+      '${Platform.operatingSystem} ${Platform.operatingSystemVersion}',
+    ),
+    strings.diagnosticsLanguage(Platform.localeName),
+    strings.diagnosticsComponentLibrary(
+      framework.activeDesignSystem.displayName,
+    ),
+    strings.diagnosticsAccounts(accounts.length, monitor.failedAccounts.length),
+    strings.diagnosticsStatus(monitor.status, monitor.isError),
+    strings.diagnosticsSource(
+      monitor.sourceLabel,
+      monitor.phase.name,
+      monitor.positionRevision,
+    ),
+    strings.diagnosticsLastCoordinate(
+      monitor.positionReceivedAt?.toIso8601String(),
+    ),
     if (monitor.problem != null)
-      '问题：${monitor.problem!.title} / ${monitor.problem!.raw}',
-    '已连接：${monitor.isConnected}，地图：${monitor.mapId ?? '-'}，有坐标：${monitor.position != null}',
-    '角色数：${monitor.roles.length}',
+      strings.diagnosticsProblem(monitor.problem!.title, monitor.problem!.raw),
+    strings.diagnosticsConnection(
+      monitor.isConnected,
+      monitor.mapId,
+      monitor.position != null,
+    ),
+    strings.diagnosticsRoleCount(monitor.roles.length),
     if (services.overlay != null)
-      '悬浮窗：${services.overlay!.active ? '打开' : '关闭'}，跟随：${services.overlay!.follow}'
-          '${services.overlay!.warning == null ? '' : '，${services.overlay!.warning}'}',
-    '数据目录：${services.dataDirectory}',
+      strings.diagnosticsOverlay(
+        services.overlay!.active,
+        services.overlay!.follow,
+        services.overlay!.warning,
+      ),
+    strings.diagnosticsDataDirectory(services.dataDirectory),
     '',
-    '最近日志：',
+    strings.diagnosticsRecentLogs,
     ...AppLog.instance.lines.reversed.take(60).toList().reversed,
   ];
   return lines.join('\n');

@@ -5,22 +5,30 @@ import 'package:dio/dio.dart';
 
 import 'package:zipliner_client/integrations/skland/skland_models.dart';
 import 'package:zipliner_client/integrations/skland/skland_signer.dart';
+import 'package:zipliner_client/l10n/app_locale.dart';
+import 'package:zipliner_client/l10n/app_strings.dart';
+import 'package:zipliner_client/shared/errors/service_error.dart';
 
 /// 直接在本机访问森空岛 / SKPort 接口，逻辑照抄后端 `Zipliner.Server/Services/SklandService.cs`，
 /// 不经过 Zipliner 服务器。
 class SklandClient {
-  SklandClient({Dio? dio, this.languageProvider})
-    : _dio =
-          dio ??
-          Dio(
-            BaseOptions(
-              connectTimeout: const Duration(seconds: 20),
-              receiveTimeout: const Duration(seconds: 30),
-              sendTimeout: const Duration(seconds: 20),
-              responseType: ResponseType.plain,
-              validateStatus: (_) => true,
-            ),
-          );
+  SklandClient({
+    Dio? dio,
+    this.languageProvider,
+    AppStrings? strings,
+    AppLocale? locale,
+  }) : _locale = locale ?? AppLocale(strings ?? const AppStringsZh()),
+       _dio =
+           dio ??
+           Dio(
+             BaseOptions(
+               connectTimeout: const Duration(seconds: 20),
+               receiveTimeout: const Duration(seconds: 30),
+               sendTimeout: const Duration(seconds: 20),
+               responseType: ResponseType.plain,
+               validateStatus: (_) => true,
+             ),
+           );
 
   static const _sklandAppCode = '4ca99fa6b56cc2ba';
   static const _skportAppCode = '6eb76d4e13aa36e6';
@@ -40,6 +48,12 @@ class SklandClient {
   static const _agreePolicyPath = '/web/v1/game/endfield/map/agree-policy';
 
   final Dio _dio;
+
+  /// 统一文案状态；独立构造时持有私有实例，组合根传入共享实例后跟随语言。
+  final AppLocale _locale;
+
+  /// 当前语言文案（按需从 [_locale] 读取，语言变化后自动是新值）。
+  AppStrings get strings => _locale.strings;
 
   /// 返回 `zh` / `en` 等语言代码，SKPort 请求会据此发送 `sk-language`。
   String Function()? languageProvider;
@@ -78,12 +92,12 @@ class SklandClient {
     final root = await _postJson(asUrl(SklandRegion.skland, _genScanPath), {
       'appCode': _sklandAppCode,
     });
-    _ensureStatusZero(root, '生成扫码登录失败');
+    _ensureStatusZero(root, strings.skGenerateQrFailed);
     final data = _obj(root['data']);
     final scanId = data['scanId']?.toString() ?? '';
     final scanUrl = data['scanUrl']?.toString() ?? '';
     if (scanId.trim().isEmpty || scanUrl.trim().isEmpty) {
-      throw const SklandException('生成扫码登录失败');
+      throw SklandException(strings.skGenerateQrFailed);
     }
     return QrSession(scanId: scanId, scanUrl: scanUrl);
   }
@@ -100,11 +114,13 @@ class SklandClient {
     }
     if (status == 0) {
       final scanCode = _obj(root['data'])['scanCode']?.toString() ?? '';
-      if (scanCode.trim().isEmpty) throw const SklandException('获取扫码状态失败');
+      if (scanCode.trim().isEmpty) {
+        throw SklandException(strings.skScanStatusFailed);
+      }
       final token = await _exchangeScanCode(scanCode);
       return QrStatus(QrState.confirmed, message: message, token: token);
     }
-    return QrStatus(QrState.error, message: message ?? '扫码失败');
+    return QrStatus(QrState.error, message: message ?? strings.skScanFailed);
   }
 
   Future<String> _exchangeScanCode(String scanCode) async {
@@ -112,8 +128,8 @@ class SklandClient {
       'scanCode': scanCode,
       'appCode': _sklandAppCode,
     });
-    _ensureStatusZero(root, '扫码登录失败');
-    return _requireToken(root, '扫码登录失败');
+    _ensureStatusZero(root, strings.skQrLoginFailed);
+    return _requireToken(root, strings.skQrLoginFailed);
   }
 
   Future<String> emailPasswordLogin(String email, String password) async {
@@ -122,8 +138,8 @@ class SklandClient {
       {'email': email, 'password': password},
       region: SklandRegion.skport,
     );
-    _ensureStatusZero(root, '邮箱密码登录失败');
-    return _requireToken(root, '邮箱密码登录失败');
+    _ensureStatusZero(root, strings.skEmailPasswordLoginFailed);
+    return _requireToken(root, strings.skEmailPasswordLoginFailed);
   }
 
   Future<void> sendPhoneCode(String phone) async {
@@ -131,7 +147,7 @@ class SklandClient {
       asUrl(SklandRegion.skland, _sendPhoneCodePath),
       {'phone': phone, 'type': 2},
     );
-    _ensureStatusZero(root, '发送验证码失败');
+    _ensureStatusZero(root, strings.skSendCodeFailed);
   }
 
   Future<String> phoneCodeLogin(String phone, String code) async {
@@ -139,8 +155,8 @@ class SklandClient {
       asUrl(SklandRegion.skland, _tokenByPhoneCodePath),
       {'phone': phone, 'code': code, 'appCode': _sklandAppCode},
     );
-    _ensureStatusZero(root, '手机验证码登录失败');
-    return _requireToken(root, '手机验证码登录失败');
+    _ensureStatusZero(root, strings.skPhoneCodeLoginFailed);
+    return _requireToken(root, strings.skPhoneCodeLoginFailed);
   }
 
   // ---- 凭证与角色 ----
@@ -155,14 +171,20 @@ class SklandClient {
       }, region: region);
     } on SklandException catch (e) {
       // 格式错误或失效的 token 会得到 HTTP 400，响应里只有字段校验信息。
-      if (e.message.startsWith('请求失败: 4')) {
-        throw SklandException('token 无效或已过期（${e.message}）');
+      if (RegExp(r'^(请求失败|Request failed): 4').hasMatch(e.message)) {
+        // 结构化信息：grant 的 4xx 就是凭据被拒，分类在错误产生处给定。
+        throw SklandException(
+          strings.skTokenInvalidOrExpired(e.message),
+          kind: ServiceErrorKind.auth,
+        );
       }
       rethrow;
     }
-    _ensureStatusZero(root, '获取授权码失败');
+    _ensureStatusZero(root, strings.skGrantFailed);
     final code = _obj(root['data'])['code']?.toString();
-    if (code == null || code.isEmpty) throw const SklandException('获取授权码失败');
+    if (code == null || code.isEmpty) {
+      throw SklandException(strings.skGrantFailed);
+    }
     return code;
   }
 
@@ -174,12 +196,12 @@ class SklandClient {
       'code': code,
       'kind': 1,
     }, region: region);
-    _ensureCodeZero(root, '获取凭证失败');
+    _ensureCodeZero(root, strings.skCredentialFailed);
     final data = _obj(root['data']);
     final cred = data['cred']?.toString() ?? '';
     final token = data['token']?.toString() ?? '';
     if (cred.trim().isEmpty || token.trim().isEmpty) {
-      throw const SklandException('获取凭证失败');
+      throw SklandException(strings.skCredentialFailed);
     }
     return CredentialResult(
       cred: cred,
@@ -202,7 +224,7 @@ class SklandClient {
       credential,
       region,
     );
-    return parseRoleBindings(root);
+    return parseRoleBindings(root, strings);
   }
 
   Future<String> getWebSocketToken(
@@ -215,10 +237,10 @@ class SklandClient {
       credential,
       region,
     );
-    _ensureCodeZero(root, '获取 WebSocket token 失败');
+    _ensureCodeZero(root, strings.skWebSocketTokenFailed);
     final token = _obj(root['data'])['token']?.toString();
     if (token == null || token.isEmpty) {
-      throw const SklandException('获取 WebSocket token 失败');
+      throw SklandException(strings.skWebSocketTokenFailed);
     }
     return token;
   }
@@ -237,7 +259,7 @@ class SklandClient {
       credential,
       region,
     );
-    _ensureCodeZero(root, '获取终末地地图信息失败');
+    _ensureCodeZero(root, strings.skMapInfoFailed);
     return _obj(root['data'])['hasUserPositionAgree'] == true;
   }
 
@@ -255,7 +277,7 @@ class SklandClient {
       method: 'POST',
       bodyJson: body,
     );
-    _ensureCodeZero(root, '同意终末地位置协议失败');
+    _ensureCodeZero(root, strings.skAgreePolicyFailed);
   }
 
   /// 读取服务器 `Date` 头计算本机时钟偏差；失败时保持原值。
@@ -276,8 +298,11 @@ class SklandClient {
 
   // ---- 解析（公开以便测试） ----
 
-  static List<RoleBinding> parseRoleBindings(Map<String, dynamic> root) {
-    _ensureCodeZero(root, '未找到终末地角色');
+  static List<RoleBinding> parseRoleBindings(
+    Map<String, dynamic> root, [
+    AppStrings strings = const AppStringsZh(),
+  ]) {
+    _ensureCodeZero(root, strings.skNoEndfieldRoles);
     final result = <RoleBinding>[];
     final list = _obj(root['data'])['list'];
     if (list is List) {
@@ -308,7 +333,7 @@ class SklandClient {
         }
       }
     }
-    if (result.isEmpty) throw const SklandException('未找到终末地角色');
+    if (result.isEmpty) throw SklandException(strings.skNoEndfieldRoles);
     return result;
   }
 
@@ -394,8 +419,8 @@ class SklandClient {
       throw SklandNetworkException(switch (e.type) {
         DioExceptionType.connectionTimeout ||
         DioExceptionType.sendTimeout ||
-        DioExceptionType.receiveTimeout => '连接森空岛超时，请检查网络',
-        _ => '无法连接到森空岛，请检查网络',
+        DioExceptionType.receiveTimeout => strings.skConnectionTimeout,
+        _ => strings.skConnectionFailed,
       });
     }
     // Reuse the ordinary upstream response clock; reconnect needs no extra HEAD.
@@ -409,8 +434,16 @@ class SklandClient {
       }
     }
     final status = response.statusCode ?? 0;
-    if (status >= 500) throw SklandNetworkException('请求失败: $status');
-    if (status < 200 || status >= 300) throw SklandException('请求失败: $status');
+    if (status >= 500) {
+      throw SklandNetworkException(strings.skRequestFailed(status));
+    }
+    if (status < 200 || status >= 300) {
+      throw SklandException(
+        strings.skRequestFailed(status),
+        // 结构化信息：401/403 即鉴权失败，无需依赖原文关键词。
+        kind: status == 401 || status == 403 ? ServiceErrorKind.auth : null,
+      );
+    }
     final text = response.data ?? '';
     try {
       final decoded = jsonDecode(text);
@@ -418,7 +451,7 @@ class SklandClient {
     } on FormatException {
       // 走到下面统一报错。
     }
-    throw const SklandException('森空岛返回了无法解析的数据');
+    throw SklandException(strings.skUnparseableResponse);
   }
 
   static Map<String, dynamic> _obj(Object? value) =>

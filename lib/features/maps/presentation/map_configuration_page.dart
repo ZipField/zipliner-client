@@ -1,6 +1,7 @@
 import 'package:zipliner_client/app/app_scope.dart';
 import 'package:flutter/material.dart';
 
+import 'package:zipliner_client/l10n/app_strings.dart';
 import 'package:zipliner_client/shared/http/api_exception.dart';
 
 class MapConfigurationPage extends StatefulWidget {
@@ -39,7 +40,7 @@ class _MapConfigurationPageState extends State<MapConfigurationPage> {
       dynamic data = await api.getMapMetadata('/api/maps/info');
       if (data is Map && data['maps'] is! List) data = data['data'];
       if (data is! Map || data['maps'] is! List) {
-        throw const FormatException('地图列表格式无效');
+        throw const FormatException('Invalid map list payload');
       }
       final maps = [
         for (final m in data['maps'] as List)
@@ -51,7 +52,9 @@ class _MapConfigurationPageState extends State<MapConfigurationPage> {
     } catch (e) {
       if (mounted) {
         setState(
-          () => _error = e is ApiException ? e.message : '未能读取地图列表，请刷新重试。',
+          () => _error = e is ApiException
+              ? e.message
+              : AppStrings.of(context).mapLoadFailed,
         );
       }
     } finally {
@@ -75,7 +78,7 @@ class _MapConfigurationPageState extends State<MapConfigurationPage> {
       if (config is! Map ||
           config['mapId'] != id ||
           config['regions'] is! List) {
-        throw const FormatException('高度配置格式无效');
+        throw const FormatException('Invalid height config payload');
       }
       if (!mounted) return;
       setState(() {
@@ -88,7 +91,9 @@ class _MapConfigurationPageState extends State<MapConfigurationPage> {
     } catch (e) {
       if (mounted) {
         setState(
-          () => _errors[id] = e is ApiException ? e.message : '未能读取高度配置',
+          () => _errors[id] = e is ApiException
+              ? e.message
+              : AppStrings.of(context).heightsLoadFailed,
         );
       }
     } finally {
@@ -97,34 +102,43 @@ class _MapConfigurationPageState extends State<MapConfigurationPage> {
   }
 
   String _mapStatus(String id) {
+    final strings = AppStrings.of(context);
     if (_errors[id] case final error?) {
-      return _regions.containsKey(id) ? '$error，显示上次读取的数据' : error;
+      return _regions.containsKey(id)
+          ? strings.mapStatusErrorCached(error)
+          : error;
     }
     if (_mapLoads.contains(id)) {
-      return _regions.containsKey(id) ? '正在刷新，显示上次读取的数据' : '正在读取高度配置…';
+      return _regions.containsKey(id)
+          ? strings.mapStatusRefreshingCached
+          : strings.mapStatusLoading;
     }
     final metadata = _metadata[id];
     final fetchedAt = metadata?.fetchedAt?.toLocal();
     final time = fetchedAt == null
         ? null
-        : '${fetchedAt.month}月${fetchedAt.day}日 '
+        : '${strings.mapFetchedDate(fetchedAt.month, fetchedAt.day)} '
               '${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(fetchedAt))}';
-    if (metadata?.cached == true) return time == null ? '本机缓存' : '本机缓存 · $time';
-    return time == null ? id : '已读取 · $time';
+    if (metadata?.cached == true) {
+      return time == null ? strings.mapCached : strings.mapCachedAt(time);
+    }
+    return time == null ? id : strings.mapLoadedAt(time);
   }
 
-  String _height(Object? value) => value == null ? '无' : value.toString();
+  String _height(Object? value) =>
+      value == null ? AppStrings.of(context).heightNone : value.toString();
 
   @override
   Widget build(BuildContext context) {
     final monitor = AppScope.of(context).monitor;
+    final strings = AppStrings.of(context);
     return Scaffold(
       appBar: AppBar(
-        title: const Text('地图名称与高度配置'),
+        title: Text(strings.mapConfigTitle),
         actions: [
           IconButton(
             onPressed: _loading ? null : _load,
-            tooltip: '刷新',
+            tooltip: strings.refreshTooltip,
             icon: const Icon(Icons.refresh),
           ),
         ],
@@ -132,9 +146,7 @@ class _MapConfigurationPageState extends State<MapConfigurationPage> {
       body: ListView(
         padding: const EdgeInsets.all(24),
         children: [
-          const Text(
-            '低于限低或高于限高为限制区；未设置的限低或限高显示“无”。两项均为“无”表示没有高度限制。网络不可用时使用已有本机缓存。',
-          ),
+          Text(strings.mapConfigDescription),
           if (_loading)
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 12),
@@ -158,7 +170,7 @@ class _MapConfigurationPageState extends State<MapConfigurationPage> {
                     if (_errors.containsKey(map['id']) ||
                         _metadata[map['id']]?.cached == true)
                       IconButton(
-                        tooltip: '重试此地图',
+                        tooltip: strings.retryMapTooltip,
                         icon: const Icon(Icons.refresh),
                         onPressed: _mapLoads.contains(map['id'])
                             ? null
@@ -176,7 +188,7 @@ class _MapConfigurationPageState extends State<MapConfigurationPage> {
                   if (_regions[map['id']] case final regions?) ...[
                     if (regions.isEmpty &&
                         (map['levels'] as List? ?? const []).isEmpty)
-                      const ListTile(title: Text('暂无区域配置')),
+                      ListTile(title: Text(strings.noRegionConfig)),
                     for (final level in (map['levels'] as List? ?? const []))
                       if (level is Map && level['id'] is String)
                         _regionRow(map, level, regions),
@@ -189,7 +201,7 @@ class _MapConfigurationPageState extends State<MapConfigurationPage> {
                           'name': region['name'],
                         }, regions),
                   ] else if (_errors[map['id']] == null)
-                    const ListTile(title: Text('正在读取高度配置…')),
+                    ListTile(title: Text(strings.mapStatusLoading)),
                 ],
               ),
             ),
@@ -206,10 +218,14 @@ class _MapConfigurationPageState extends State<MapConfigurationPage> {
     // bounds means the service has explicitly supplied no height limits.
     final textStyle = Theme.of(context).textTheme.bodyLarge
         ?.copyWith(fontSize: 18);
+    final strings = AppStrings.of(context);
     final limits = Text(
       range == null
-          ? '暂无配置'
-          : '限低：${_height(range['yLow'])}    限高：${_height(range['yHigh'])}',
+          ? strings.noRegionLimits
+          : strings.regionLimits(
+              _height(range['yLow']),
+              _height(range['yHigh']),
+            ),
       style: textStyle,
     );
     return LayoutBuilder(

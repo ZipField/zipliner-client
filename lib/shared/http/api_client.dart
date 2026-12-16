@@ -10,6 +10,8 @@ import 'package:tf_framework/tf_framework.dart';
 
 import 'package:zipliner_client/shared/http/api_exception.dart';
 import 'package:zipliner_client/app/config.dart';
+import 'package:zipliner_client/l10n/app_locale.dart';
+import 'package:zipliner_client/l10n/app_strings.dart';
 
 typedef Json = Map<String, dynamic>;
 
@@ -28,8 +30,11 @@ class ApiClient {
     HttpClientAdapter? httpClientAdapter,
     this.languageProvider,
     this.metadataPreferences,
+    AppStrings? strings,
+    AppLocale? locale,
     Duration timeout = AppConfig.requestTimeout,
-  }) : baseUrl = AppConfig.normalizeBaseUrl(baseUrl),
+  }) : _locale = locale ?? AppLocale(strings ?? const AppStringsZh()),
+       baseUrl = AppConfig.normalizeBaseUrl(baseUrl),
        origin = origin ?? AppConfig.webOrigin,
        _dio = Dio(
          BaseOptions(
@@ -64,6 +69,12 @@ class ApiClient {
   Duration serverClockOffset = Duration.zero;
   final TfPreferencesController? metadataPreferences;
 
+  /// 统一文案状态；独立构造时持有私有实例，组合根传入共享实例后跟随语言。
+  final AppLocale _locale;
+
+  /// 当前语言文案（按需从 [_locale] 读取，语言变化后自动是新值）。
+  AppStrings get strings => _locale.strings;
+
   /// Public map metadata is cached separately from account data and credentials.
   Future<dynamic> getMapMetadata(
     String path, {
@@ -90,7 +101,7 @@ class ApiClient {
               ? content['maps'] is! List
               : content['regions'] is! List ||
                     content['mapId'] != query?['mapId'])) {
-        throw const FormatException('地图配置格式无效');
+        throw const FormatException('Invalid map config payload');
       }
       final fetchedAt = DateTime.now();
       if (metadataPreferences != null) {
@@ -196,7 +207,7 @@ class ApiClient {
     final bytes = Uint8List.fromList(response.data ?? const []);
     if (status < 200 || status >= 300) {
       final text = utf8.decode(bytes, allowMalformed: true);
-      throw _errorFrom(status, _tryDecode(text), text);
+      throw _errorFrom(status, _tryDecode(text), text, strings);
     }
     return bytes;
   }
@@ -244,7 +255,7 @@ class ApiClient {
     final data = await _send('GET', '/api/account/csrf', auth: true);
     final json = data is Map ? data : const {};
     final token = json['csrfToken']?.toString() ?? '';
-    if (token.isEmpty) throw const ApiException('服务器没有返回 CSRF 令牌');
+    if (token.isEmpty) throw ApiException(strings.csrfTokenMissing);
     final seconds = (json['expiresInSeconds'] as num?)?.toInt() ?? 1800;
     _csrfToken = token;
     // 提前一分钟刷新，避免请求在途中过期。
@@ -309,7 +320,7 @@ class ApiClient {
     if (status >= 200 && status < 300) {
       if (decoded is Map && decoded.containsKey('success')) {
         if (decoded['success'] == false) {
-          throw _errorFrom(status, decoded, text);
+          throw _errorFrom(status, decoded, text, strings);
         }
         return decoded['data'];
       }
@@ -332,7 +343,7 @@ class ApiClient {
       return _send(method, path, query: query, auth: auth, retried: true);
     }
 
-    final error = _errorFrom(status, decoded, text);
+    final error = _errorFrom(status, decoded, text, strings);
     if (status == 401 && auth) {
       resetCsrf();
       onUnauthorized?.call(error);
@@ -362,7 +373,12 @@ class ApiClient {
     }
   }
 
-  static ApiException _errorFrom(int status, Object? decoded, String text) {
+  static ApiException _errorFrom(
+    int status,
+    Object? decoded,
+    String text, [
+    AppStrings strings = const AppStringsZh(),
+  ]) {
     String? message;
     String? code;
     String? requestId;
@@ -386,7 +402,7 @@ class ApiClient {
     code ??= _codeFromMessage(message);
     if (code == null && status == 409) code = 'Conflict';
     return ApiException(
-      message ?? _statusMessage(status),
+      message ?? _statusMessage(status, strings),
       statusCode: status,
       code: code,
       data: data,
@@ -423,17 +439,18 @@ class ApiClient {
     return null;
   }
 
-  static String _statusMessage(int status) => switch (status) {
-    400 => '请求参数有误',
-    401 => '未登录或登录已过期',
-    403 => '没有权限执行此操作',
-    404 => '请求的内容不存在',
-    409 => '数据已被修改，请刷新后重试',
-    423 => '账号尚未完成邮箱验证',
-    429 => '请求过于频繁，请稍后再试',
-    >= 500 => '服务器暂时不可用，请稍后再试',
-    _ => '请求失败（$status）',
-  };
+  static String _statusMessage(int status, AppStrings strings) =>
+      switch (status) {
+        400 => strings.apiBadRequest,
+        401 => strings.apiUnauthorized,
+        403 => strings.apiForbidden,
+        404 => strings.apiNotFound,
+        409 => strings.apiConflict,
+        423 => strings.apiEmailUnverified,
+        429 => strings.apiTooManyRequests,
+        >= 500 => strings.apiServerUnavailable,
+        _ => strings.apiRequestFailed(status),
+      };
 
   static bool _isTransient(DioException e) => switch (e.type) {
     DioExceptionType.connectionError ||
@@ -442,12 +459,12 @@ class ApiClient {
     _ => false,
   };
 
-  static String _networkMessage(DioException e) => switch (e.type) {
+  String _networkMessage(DioException e) => switch (e.type) {
     DioExceptionType.connectionTimeout ||
     DioExceptionType.sendTimeout ||
-    DioExceptionType.receiveTimeout => '连接服务器超时，请检查网络',
-    DioExceptionType.badCertificate => '服务器证书无效',
-    DioExceptionType.cancel => '请求已取消',
-    _ => '无法连接到服务器，请检查网络',
+    DioExceptionType.receiveTimeout => strings.apiNetworkTimeout,
+    DioExceptionType.badCertificate => strings.apiBadCertificate,
+    DioExceptionType.cancel => strings.apiCancelled,
+    _ => strings.apiNetworkFailed,
   };
 }

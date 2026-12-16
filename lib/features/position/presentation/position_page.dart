@@ -11,7 +11,7 @@ import 'package:zipliner_client/features/position/presentation/position_welcome_
 import 'package:zipliner_client/features/position/presentation/position_status_section.dart';
 import 'package:zipliner_client/features/overlay/overlay_section.dart';
 
-/// 显示连接状态、实时坐标和坐标窗设置。
+/// 显示连接状态、实时坐标和悬浮窗设置。
 class PositionPage extends StatelessWidget {
   const PositionPage({super.key});
 

@@ -7,6 +7,7 @@ import 'dart:math';
 import 'package:ffi/ffi.dart';
 
 import 'package:zipliner_client/shared/logging/app_log.dart';
+import 'package:zipliner_client/l10n/app_strings.dart';
 
 abstract interface class NetworkHelperBridge {
   Stream<Map<String, dynamic>> get events;
@@ -19,9 +20,13 @@ class WindowsNetworkHelper implements NetworkHelperBridge {
   WindowsNetworkHelper(
     this.logDirectory, {
     this.targetExecutable = 'Endfield.exe',
-  });
+    AppStrings? strings,
+  }) : strings = strings ?? const AppStringsZh();
   final String logDirectory;
   final String targetExecutable;
+
+  /// 当前语言文案；语言偏好变化时由 [AppServices] 更新。
+  AppStrings strings;
   final _events = StreamController<Map<String, dynamic>>.broadcast();
   final _ready = Completer<void>();
   final _shutdown = Completer<Map<String, dynamic>>();
@@ -40,7 +45,7 @@ class WindowsNetworkHelper implements NetworkHelperBridge {
 
   @override
   Future<void> start() async {
-    if (!Platform.isWindows) throw StateError('弱网功能目前仅支持 Windows。');
+    if (!Platform.isWindows) throw StateError(strings.wnHelperWindowsOnly);
     final candidates = [
       File(
         '${File(Platform.resolvedExecutable).parent.path}/network/ZiplinerNetworkHelper.exe',
@@ -50,7 +55,7 @@ class WindowsNetworkHelper implements NetworkHelperBridge {
       ),
     ];
     final helper = candidates.where((f) => f.existsSync()).firstOrNull;
-    if (helper == null) throw StateError('缺少网络辅助程序，请使用完整的 Windows 构建目录。');
+    if (helper == null) throw StateError(strings.wnHelperMissing);
     final random = Random.secure();
     final secret = List.generate(
       32,
@@ -72,9 +77,7 @@ class WindowsNetworkHelper implements NetworkHelperBridge {
       await _ready.future.timeout(
         const Duration(seconds: 60),
         onTimeout: () {
-          throw StateError(
-            '网络辅助程序未完成启动确认（PID=$_launchedPid）。请检查管理员授权和安全软件拦截记录。',
-          );
+          throw StateError(strings.wnHelperStartConfirmTimeout(_launchedPid));
         },
       );
     } catch (_) {
@@ -126,9 +129,7 @@ class WindowsNetworkHelper implements NetworkHelperBridge {
                     message['admin_member'] != true ||
                     message['integrity_rid'] is! num ||
                     (message['integrity_rid'] as num) < 0x3000) {
-                  _fail(
-                    StateError('网络辅助程序未通过实际管理员权限确认，未开启弱网。请使用完整的最新版程序并重新授权。'),
-                  );
+                  _fail(StateError(strings.wnHelperNotElevated));
                   return;
                 }
                 AppLog.instance.info(
@@ -142,7 +143,10 @@ class WindowsNetworkHelper implements NetworkHelperBridge {
               }
               if (message['event'] == 'error' && !_ready.isCompleted) {
                 _ready.completeError(
-                  StateError(message['message']?.toString() ?? '网络辅助程序启动失败'),
+                  StateError(
+                    message['message']?.toString() ??
+                        strings.wnHelperStartFailed,
+                  ),
                 );
               }
               if (!_events.isClosed) _events.add(message);
@@ -159,11 +163,11 @@ class WindowsNetworkHelper implements NetworkHelperBridge {
             if (authenticated && !_shutdown.isCompleted) {
               _shutdown.complete({
                 'driver_unloaded': false,
-                'message': '辅助程序已退出，但未确认驱动卸载。请重启电脑完成清理。',
+                'message': strings.wnHelperExitNoUnload,
               });
             }
             if (authenticated && !_closed) {
-              _fail(StateError('网络辅助程序已断开，游戏将重新连接。'));
+              _fail(StateError(strings.wnHelperDisconnected));
             }
           },
         );
@@ -179,7 +183,7 @@ class WindowsNetworkHelper implements NetworkHelperBridge {
 
   @override
   void send(Map<String, dynamic> command) {
-    if (_socket == null || _closed) throw StateError('网络辅助程序尚未就绪');
+    if (_socket == null || _closed) throw StateError(strings.wnHelperNotReady);
     _socket!.write('${jsonEncode(command)}\n');
   }
 
@@ -205,7 +209,7 @@ class WindowsNetworkHelper implements NetworkHelperBridge {
         );
         if (result['driver_unloaded'] != true) {
           failure = StateError(
-            result['message']?.toString() ?? '驱动卸载未完成，请重启电脑。',
+            result['message']?.toString() ?? strings.wnHelperUnloadIncomplete,
           );
         }
       }
@@ -254,10 +258,10 @@ class WindowsNetworkHelper implements NetworkHelperBridge {
           query(token.value, 20, elevated.cast(), sizeOf<Uint32>(), size) ==
               0) {
         final code = lastError();
-        throw StateError('无法确认网络辅助程序的实际提升权限（Windows错误码 $code），未开启弱网。');
+        throw StateError(strings.wnHelperElevationUnknown(code));
       }
       if (elevated.value == 0) {
-        throw StateError('网络辅助程序没有提升后的管理员权限，未开启弱网。');
+        throw StateError(strings.wnHelperNotAdmin);
       }
     } finally {
       if (token.value != 0) _closeNativeHandle(token.value);
@@ -294,17 +298,19 @@ class WindowsNetworkHelper implements NetworkHelperBridge {
         final code = lastError();
         throw StateError(
           code == 1223
-              ? '未允许管理员授权，网络辅助程序未启动。'
-              : '网络辅助程序启动失败（Windows错误码 $code）。',
+              ? strings.wnHelperDenied
+              : strings.wnHelperStartFailedCode(code),
         );
       }
       _processHandle = info.ref.process;
-      if (_processHandle == 0) throw StateError('未取得网络辅助程序的进程句柄，未开启弱网。');
+      if (_processHandle == 0) {
+        throw StateError(strings.wnHelperNoProcessHandle);
+      }
       _launchedPid = _kernel
           .lookupFunction<Uint32 Function(IntPtr), int Function(int)>(
             'GetProcessId',
           )(_processHandle);
-      if (_launchedPid == 0) throw StateError('无法确认网络辅助程序的进程身份，未开启弱网。');
+      if (_launchedPid == 0) throw StateError(strings.wnHelperNoPid);
       _verifyLaunchedToken();
       AppLog.instance.info('网络辅助程序已启动：PID=$_launchedPid；实际已提升=true');
       final exitCode = _kernel
@@ -318,13 +324,11 @@ class WindowsNetworkHelper implements NetworkHelperBridge {
         try {
           if (exitCode(_processHandle, code) == 0) {
             _processWatcher?.cancel();
-            _fail(StateError('无法查询网络辅助程序状态（PID=$_launchedPid）。'));
+            _fail(StateError(strings.wnHelperStatusQueryFailed(_launchedPid)));
           } else if (code.value != 259) {
             // STILL_ACTIVE
             _processWatcher?.cancel();
-            _fail(
-              StateError('网络辅助程序已退出（PID=$_launchedPid，退出码=${code.value}）。'),
-            );
+            _fail(StateError(strings.wnHelperExited(_launchedPid, code.value)));
           }
         } finally {
           calloc.free(code);

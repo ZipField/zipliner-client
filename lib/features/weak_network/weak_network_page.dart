@@ -6,6 +6,7 @@ import 'package:tf_framework/tf_framework.dart';
 import 'package:zipliner_client/features/weak_network/weak_hotkey.dart';
 import 'package:zipliner_client/app/app_preferences.dart';
 import 'package:zipliner_client/features/weak_network/weak_network_risk_dialog.dart';
+import 'package:zipliner_client/l10n/app_strings.dart';
 
 class WeakNetworkPage extends StatelessWidget {
   const WeakNetworkPage({super.key});
@@ -20,11 +21,12 @@ class WeakNetworkPage extends StatelessWidget {
 
   Future<void> _editMaximum(BuildContext context) async {
     final controller = AppScope.of(context).weakNetwork;
+    final strings = AppStrings.of(context);
     final value = await showTfDialog<double>(
       context,
-      title: '最大弱网时长',
+      title: strings.wnMaximumTitle,
       content: _MaximumEditor(initial: controller.maximum),
-      actions: const [TfDialogAction(label: '取消')],
+      actions: [TfDialogAction(label: strings.cancel)],
     );
     if (value != null) await controller.setMaximum(value);
   }
@@ -32,6 +34,7 @@ class WeakNetworkPage extends StatelessWidget {
   Future<void> _editHotkey(BuildContext context, bool toggle) async {
     final services = AppScope.of(context);
     final controller = services.weakNetwork;
+    final strings = AppStrings.of(context);
     final wasSuspended = controller.hotkeys.suspended;
     controller.hotkeys.suspended = true;
     final overlay = services.overlay;
@@ -40,15 +43,21 @@ class WeakNetworkPage extends StatelessWidget {
     try {
       final binding = await showTfDialog<WeakHotkey>(
         context,
-        title: toggle ? '开启／关闭快捷键' : '暂时解除弱网快捷键',
+        title: toggle
+            ? strings.wnToggleHotkeyTitle
+            : strings.wnReleaseHotkeyTitle,
         content: const _ChordCapture(),
-        actions: const [TfDialogAction(label: '取消')],
+        actions: [TfDialogAction(label: strings.cancel)],
       );
       if (binding == null || !context.mounted) return;
       final prefs = TfFramework.of(context).preferences;
       if (overlay != null &&
           binding.overlapsSingleKey(AppPreferences.hotkeyOf(prefs).key)) {
-        showTfToast(context, '该按键已用于坐标窗口，请换一个按键', type: TfToastType.warning);
+        showTfToast(
+          context,
+          strings.wnHotkeyUsedByOverlay,
+          type: TfToastType.warning,
+        );
         return;
       }
       await controller.setHotkey(toggle: toggle, binding: binding);
@@ -65,19 +74,20 @@ class WeakNetworkPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final controller = AppScope.of(context).weakNetwork;
+    final strings = AppStrings.of(context);
     return ListenableBuilder(
       listenable: controller,
       builder: (context, _) => TfListView(
         children: [
           TfSection(
-            title: '弱网控制',
+            title: strings.wnSectionTitle,
             footer: controller.supported
-                ? '可提前开启。收到有效坐标后才开始自动弱网。首次开启需要确认风险提示并允许管理员权限。'
-                : '当前平台仅提供坐标等功能，弱网控制需要在 Windows 电脑上使用。',
+                ? strings.wnSectionFooterSupported
+                : strings.wnSectionFooterUnsupported,
             children: [
               TfListTile(
                 leading: const Icon(Icons.network_check),
-                title: const Text('开启功能'),
+                title: Text(strings.wnEnableTitle),
                 subtitle: Text(controller.status),
                 trailing: Switch(
                   value: controller.enabled,
@@ -87,22 +97,22 @@ class WeakNetworkPage extends StatelessWidget {
                 ),
               ),
               TfListTile(
-                title: const Text('暂时解除弱网'),
-                subtitle: const Text('暂时恢复游戏连接，随后继续检测。'),
+                title: Text(strings.wnReleaseTitle),
+                subtitle: Text(strings.wnReleaseSubtitle),
                 trailing: TfButton(
-                  label: '暂时解除弱网',
+                  label: strings.wnReleaseTitle,
                   onPressed: controller.enabled && controller.ready
                       ? controller.releaseBacklog
                       : null,
                 ),
               ),
               TfListTile(
-                title: const Text('最大弱网时长'),
-                subtitle: const Text('10–30 秒。受游戏客户端限制，无法在区域内停留超过约 30 秒。'),
+                title: Text(strings.wnMaximumTitle),
+                subtitle: Text(strings.wnMaximumSubtitle),
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text('${controller.maximum.round()} 秒'),
+                    Text(strings.seconds(controller.maximum.round())),
                     const Icon(Icons.chevron_right),
                   ],
                 ),
@@ -110,12 +120,12 @@ class WeakNetworkPage extends StatelessWidget {
                     ? () => _editMaximum(context)
                     : null,
               ),
-              const TfListTile(
-                title: Text('如何连接游戏'),
-                subtitle: Text('开启弱网后进入游戏。若已在游戏中，可回到登录界面重新登录，或断开电脑网络后再重新连接。'),
+              TfListTile(
+                title: Text(strings.wnHowToConnect),
+                subtitle: Text(strings.wnHowToConnectBody),
               ),
               TfListTile(
-                title: const Text('在悬浮窗显示弱网状态'),
+                title: Text(strings.wnShowOverlayTitle),
                 trailing: Switch(
                   value: controller.showOverlay,
                   onChanged: controller.supported
@@ -126,10 +136,10 @@ class WeakNetworkPage extends StatelessWidget {
             ],
           ),
           TfSection(
-            title: '设置快捷键',
+            title: strings.wnHotkeysSection,
             children: [
               TfListTile(
-                title: const Text('开启／关闭功能'),
+                title: Text(strings.wnToggleFeature),
                 subtitle: Text(controller.toggleHotkey.label),
                 trailing: const Icon(Icons.keyboard_outlined),
                 onTap: controller.supported
@@ -137,7 +147,7 @@ class WeakNetworkPage extends StatelessWidget {
                     : null,
               ),
               TfListTile(
-                title: const Text('暂时解除弱网'),
+                title: Text(strings.wnReleaseTitle),
                 subtitle: Text(controller.releaseHotkey.label),
                 trailing: const Icon(Icons.keyboard_outlined),
                 onTap: controller.supported
@@ -164,20 +174,26 @@ class _MaximumEditorState extends State<_MaximumEditor> {
   late double _value = widget.initial;
 
   @override
-  Widget build(BuildContext context) => Column(
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      Text('${_value.round()} 秒'),
-      TfSlider(
-        value: _value,
-        min: 10,
-        max: 30,
-        divisions: 20,
-        onChanged: (value) => setState(() => _value = value),
-      ),
-      TfButton(label: '保存', onPressed: () => Navigator.of(context).pop(_value)),
-    ],
-  );
+  Widget build(BuildContext context) {
+    final strings = AppStrings.of(context);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(strings.seconds(_value.round())),
+        TfSlider(
+          value: _value,
+          min: 10,
+          max: 30,
+          divisions: 20,
+          onChanged: (value) => setState(() => _value = value),
+        ),
+        TfButton(
+          label: strings.save,
+          onPressed: () => Navigator.of(context).pop(_value),
+        ),
+      ],
+    );
+  }
 }
 
 class _ChordCapture extends StatefulWidget {
@@ -207,17 +223,18 @@ class _ChordCaptureState extends State<_ChordCapture> {
   }
 
   @override
-  Widget build(BuildContext context) => Focus(
-    focusNode: _focus,
-    autofocus: true,
-    onKeyEvent: _onKey,
-    child: Padding(
-      padding: const EdgeInsets.symmetric(vertical: 16),
-      child: Text(
-        _unsupported
-            ? '继续按下字母、数字、Tab、F1–F24 等按键，可搭配 Ctrl / Alt / Shift。'
-            : '请按下要使用的快捷键组合',
+  Widget build(BuildContext context) {
+    final strings = AppStrings.of(context);
+    return Focus(
+      focusNode: _focus,
+      autofocus: true,
+      onKeyEvent: _onKey,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 16),
+        child: Text(
+          _unsupported ? strings.wnCaptureHint : strings.wnCapturePrompt,
+        ),
       ),
-    ),
-  );
+    );
+  }
 }

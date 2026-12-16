@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:tf_framework/tf_framework.dart';
 
 import 'package:zipliner_client/features/accounts/presentation/account_manager_page.dart';
+import 'package:zipliner_client/l10n/app_strings.dart';
 
 class AccountProfileCard extends StatelessWidget {
   const AccountProfileCard({super.key});
@@ -11,6 +12,7 @@ class AccountProfileCard extends StatelessWidget {
     final services = AppScope.of(context);
     final accounts = services.accounts;
     if (accounts == null) return const SizedBox.shrink();
+    final strings = AppStrings.of(context);
     return ListenableBuilder(
       listenable: Listenable.merge([accounts, services.monitor]),
       builder: (context, _) => Column(
@@ -33,10 +35,10 @@ class AccountProfileCard extends StatelessWidget {
                           }
                           final confirmed = await showTfConfirm(
                             context,
-                            title: '退出 Zipliner 登录？',
-                            message: '退出会停止当前定位，并清除这个 Zipliner 账号在本机保存的直连凭据。只是想切换定位账号时，可以使用「账号管理」。',
-                            confirmLabel: '退出登录',
-                            cancelLabel: '取消',
+                            title: strings.signOutZiplinerConfirmTitle,
+                            message: strings.signOutZiplinerConfirmMessage,
+                            confirmLabel: strings.signOut,
+                            cancelLabel: strings.cancel,
                           );
                           if (confirmed &&
                               context.mounted &&
@@ -44,7 +46,9 @@ class AccountProfileCard extends StatelessWidget {
                             await accounts.chooseMode(logout: true);
                           }
                         },
-                  child: Text(accounts.isCloud ? '退出登录' : '登录 Zipliner'),
+                  child: Text(
+                    accounts.isCloud ? strings.signOut : strings.signInZipliner,
+                  ),
                 ),
               ),
             ),
@@ -56,7 +60,7 @@ class AccountProfileCard extends StatelessWidget {
               onPressed: () => Navigator.of(context).push(
                 MaterialPageRoute(builder: (_) => const AccountManagerPage()),
               ),
-              child: const Text('账号管理'),
+              child: Text(strings.accountManagerTitle),
             ),
           ),
         ],

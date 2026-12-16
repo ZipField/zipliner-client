@@ -3,12 +3,21 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:zipliner_client/l10n/app_strings.dart';
+
 /// One authenticated, local-only connection to a separate coordinate window.
 /// The child reuses this executable in display-only mode; it never logs in.
 class CoordinateWindowHost {
-  CoordinateWindowHost({required this.onMessage, required this.onExit});
+  CoordinateWindowHost({
+    required this.onMessage,
+    required this.onExit,
+    this.strings = const AppStringsZh(),
+  });
   final void Function(Map<String, dynamic>) onMessage;
   final void Function() onExit;
+
+  /// 当前语言文案；用于窗口进程退出/启动失败的提示。
+  final AppStrings strings;
   ServerSocket? _server;
   Socket? _socket;
   Process? _process;
@@ -73,7 +82,7 @@ class CoordinateWindowHost {
               _pending.remove(socket);
               if (authenticated && !_closed) {
                 if (!_ready.isCompleted) {
-                  _ready.completeError(StateError('坐标窗口已退出'));
+                  _ready.completeError(StateError(strings.overlayWindowExited));
                 }
                 onExit();
               }
@@ -93,7 +102,9 @@ class CoordinateWindowHost {
         _process!.exitCode.then((_) {
           if (!_closed) {
             if (!_ready.isCompleted) {
-              _ready.completeError(StateError('坐标窗口启动失败'));
+              _ready.completeError(
+                StateError(strings.overlayWindowStartFailed),
+              );
             }
             onExit();
           }

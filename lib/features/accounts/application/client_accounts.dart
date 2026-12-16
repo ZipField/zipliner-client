@@ -10,11 +10,22 @@ import 'package:zipliner_client/features/accounts/storage/token_store.dart';
 import 'package:zipliner_client/integrations/skland/skland_models.dart';
 import 'package:zipliner_client/features/accounts/models/account_models.dart';
 import 'package:zipliner_client/features/accounts/storage/local_guest_store.dart';
+import 'package:zipliner_client/l10n/app_locale.dart';
+import 'package:zipliner_client/l10n/app_strings.dart';
 
 enum ClientAccountMode { choose, guest, cloud }
 
-class ClientAccounts extends ChangeNotifier {
-  ClientAccounts(this.api, this.preferences, this.guest, this.localTokens);
+class ClientAccounts extends ChangeNotifier with LocaleAware {
+  ClientAccounts(
+    this.api,
+    this.preferences,
+    this.guest,
+    this.localTokens, {
+    AppStrings? strings,
+    AppLocale? locale,
+  }) : strings = strings ?? locale?.strings ?? const AppStringsZh() {
+    subscribeLocale(locale);
+  }
   static const modePreference = TfPreferenceKey<String>(
     'account.mode',
     defaultValue: 'new',
@@ -27,6 +38,10 @@ class ClientAccounts extends ChangeNotifier {
   final TfPreferencesController preferences;
   final LocalGuestStore guest;
   final TokenRepository localTokens;
+
+  /// 当前语言文案；订阅统一文案状态后跟随语言偏好变化。
+  @override
+  AppStrings strings;
   ClientAccountMode mode = ClientAccountMode.choose;
   ZiplinerIdentity? identity;
   List<CloudGameAccount> gameAccounts = [];
@@ -41,30 +56,37 @@ class ClientAccounts extends ChangeNotifier {
   Future<void> Function()? beforeIdentityChange;
 
   bool get isCloud => mode == ClientAccountMode.cloud;
-  String get title => isCloud ? identity?.name ?? 'Zipliner 账号' : '本地游客';
+  String get title => isCloud
+      ? identity == null || identity!.name.isEmpty
+            ? strings.accountTitleCloud
+            : identity!.name
+      : strings.accountTitleGuest;
   String get profileId => isCloud ? 'cloud:${identity!.id}' : 'local-guest';
   TfPreferenceKey<String> _key(String suffix) =>
       TfPreferenceKey<String>('account.$profileId.$suffix', defaultValue: '');
   bool get useLocalCredentials => preferences.get(_key('source')) == 'direct';
-  String get credentialSourceLabel =>
-      isCloud && !useLocalCredentials ? 'Zipliner 绑定账号' : '本机账号';
+  String get credentialSourceLabel => isCloud && !useLocalCredentials
+      ? strings.credentialSourceCloud
+      : strings.credentialSourceLocal;
 
   final _directStores = <String, TokenRepository>{};
   TokenRepository _directStore(String owner) => _directStores.putIfAbsent(
     owner,
-    () => TokenRepository(SecureTokenStore(
-      key: 'zipliner.profiles.$owner.boundDirectTokens.v2',
-    )),
+    () => TokenRepository(
+      SecureTokenStore(key: 'zipliner.profiles.$owner.boundDirectTokens.v2'),
+    ),
   );
 
   Future<StoredToken> directTokenFor(RoleSession role) async {
     final owner = profileId;
     final id = role.gameAccountId;
-    if (!isCloud || id == null) throw const SklandException('请先选择绑定账号');
+    if (!isCloud || id == null) {
+      throw SklandException(strings.selectBoundAccountFirst);
+    }
     final store = _directStore(owner);
     final cached = (await store.list()).where((t) => t.id == id).firstOrNull;
     if (!isCloud || profileId != owner) {
-      throw const SklandException('账号已切换，请重新连接');
+      throw SklandException(strings.accountSwitchedReconnect);
     }
     if (cached != null) return cached;
     final result = await api.post(
@@ -77,12 +99,14 @@ class ClientAccounts extends ChangeNotifier {
       },
     );
     if (!isCloud || profileId != owner) {
-      throw const SklandException('账号已切换，请重新连接');
+      throw SklandException(strings.accountSwitchedReconnect);
     }
-    if (result is! Map || result['gameAccountId'] != id ||
-        result['token'] is! String || (result['token'] as String).isEmpty ||
+    if (result is! Map ||
+        result['gameAccountId'] != id ||
+        result['token'] is! String ||
+        (result['token'] as String).isEmpty ||
         result['region'] != role.region.name) {
-      throw const SklandException('未能获取绑定账号的本机凭据，请重新登录游戏账号');
+      throw SklandException(strings.failedToGetDirectCredential);
     }
     final stored = StoredToken(
       id: id,
@@ -115,7 +139,7 @@ class ClientAccounts extends ChangeNotifier {
         continue;
       }
       if (merged.any((t) => t.id == token.id)) {
-        throw const FormatException('本机账号合并遇到重复标识，原凭据已保留。');
+        throw FormatException(strings.mergeDuplicateIdentity);
       }
       merged.add(token);
     }
@@ -164,7 +188,7 @@ class ClientAccounts extends ChangeNotifier {
       }
       initialized = true;
     } catch (_) {
-      error = '本地账号初始化或迁移未完成。旧凭据已保留，请点击重试；不要清除应用数据。';
+      error = strings.localInitIncomplete;
     } finally {
       busy = false;
       _notify();
@@ -211,9 +235,9 @@ class ClientAccounts extends ChangeNotifier {
         if (!current()) return;
         identity = null;
         mode = ClientAccountMode.choose;
-        error = 'Zipliner 登录已失效，请重新登录，或使用本地模式。';
+        error = strings.ziplinerSessionExpired;
       } else {
-        error = 'Zipliner 暂时无法恢复，本机账号仍可使用。';
+        error = strings.ziplinerUnavailableLocalStillWorks;
       }
     } finally {
       if (current()) {
@@ -253,7 +277,7 @@ class ClientAccounts extends ChangeNotifier {
       await preferences.set(modePreference, 'cloud');
     } catch (e) {
       mode = ClientAccountMode.choose;
-      error = e is ApiException ? e.message : '登录未完成，请检查网络后重试。';
+      error = e is ApiException ? e.message : strings.loginIncomplete;
     } finally {
       busy = false;
       _notify();
@@ -424,7 +448,10 @@ class ClientAccounts extends ChangeNotifier {
 
   List<RoleSession> cloudSessions() => [
     for (final r in gameRoles)
-      r.session(gameAccounts.firstWhere((a) => a.id == r.accountId).region),
+      r.session(
+        gameAccounts.firstWhere((a) => a.id == r.accountId).region,
+        strings,
+      ),
   ];
 
   void sessionExpired() {
@@ -432,7 +459,7 @@ class ClientAccounts extends ChangeNotifier {
     _identityRevision++;
     restoringCloud = false;
     mode = ClientAccountMode.choose;
-    error = 'Zipliner 登录已失效，请重新登录，或使用本地模式。';
+    error = strings.ziplinerSessionExpired;
     unawaited(preferences.set(modePreference, 'choose'));
     unawaited(beforeIdentityChange?.call());
     _notify();

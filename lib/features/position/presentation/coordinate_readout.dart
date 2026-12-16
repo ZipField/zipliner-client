@@ -4,6 +4,7 @@ import 'package:tf_framework/tf_framework.dart';
 import 'package:zipliner_client/shared/formatting/coordinates.dart';
 import 'package:zipliner_client/features/position/application/position_monitor.dart';
 import 'package:zipliner_client/app/app_theme.dart';
+import 'package:zipliner_client/l10n/app_strings.dart';
 import 'package:zipliner_client/shared/widgets/section_body.dart';
 
 class CoordinateReadout extends StatelessWidget {
@@ -43,7 +44,7 @@ class CoordinateReadout extends StatelessWidget {
           cell('Y', position?.y),
           cell('Z', position?.z),
           IconButton(
-            tooltip: '复制坐标',
+            tooltip: AppStrings.of(context).copyCoordinates,
             icon: const Icon(Icons.copy_outlined),
             onPressed: position == null
                 ? null
@@ -55,12 +56,17 @@ class CoordinateReadout extends StatelessWidget {
                     ].map(formatUpTo5).join(', ');
                     try {
                       await Clipboard.setData(ClipboardData(text: text));
-                      if (context.mounted) showTfToast(context, '已复制坐标');
+                      if (context.mounted) {
+                        showTfToast(
+                          context,
+                          AppStrings.of(context).coordinatesCopied,
+                        );
+                      }
                     } catch (_) {
                       if (context.mounted) {
                         showTfToast(
                           context,
-                          '无法复制坐标',
+                          AppStrings.of(context).copyCoordinatesFailed,
                           type: TfToastType.warning,
                         );
                       }

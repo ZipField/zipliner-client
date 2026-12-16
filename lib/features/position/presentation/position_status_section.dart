@@ -12,6 +12,7 @@ import 'package:zipliner_client/shared/widgets/section_body.dart';
 
 import 'package:zipliner_client/features/position/presentation/position_ui_actions.dart';
 import 'package:zipliner_client/features/position/presentation/coordinate_readout.dart';
+import 'package:zipliner_client/l10n/app_strings.dart';
 
 class PositionStatusSection extends StatelessWidget {
   const PositionStatusSection({super.key, required this.monitor});
@@ -19,13 +20,17 @@ class PositionStatusSection extends StatelessWidget {
   final PositionMonitor monitor;
 
   Future<void> _chooseRole(BuildContext context) async {
+    final strings = AppStrings.of(context);
     final key = await showTfActionSheet<String>(
       context,
-      title: '切换角色',
+      title: strings.switchRole,
       actions: [
         for (final role in monitor.roles)
           TfSheetAction(
-            label: '${role.displayName}（服务器 ${role.binding.serverId}）',
+            label: strings.roleWithServer(
+              role.displayName,
+              role.binding.serverId,
+            ),
             value: role.key,
             icon: role.key == monitor.activeRole?.key
                 ? Icons.check
@@ -37,13 +42,12 @@ class PositionStatusSection extends StatelessWidget {
   }
 
   Future<void> _agreePolicy(BuildContext context) async {
+    final strings = AppStrings.of(context);
     final ok = await showTfConfirm(
       context,
-      title: '同意位置同步政策',
-      message:
-          '森空岛地图的“位置同步”需要角色同意相关政策后才会下发坐标。确认后将以当前角色调用森空岛的同意接口，'
-          '效果等同于在森空岛地图工具中打开“位置同步”。',
-      confirmLabel: '同意并连接',
+      title: strings.agreePolicyTitle,
+      message: strings.agreePolicyMessage,
+      confirmLabel: strings.agreeAndConnect,
     );
     if (ok) unawaited(monitor.agreePolicyAndConnect());
   }
@@ -68,17 +72,19 @@ class PositionStatusSection extends StatelessWidget {
     }
   }
 
-  static String _fixLabel(FixAction action) => switch (action) {
-    FixAction.login => '登录',
-    FixAction.relogin => '重新登录',
-    FixAction.agreePolicy => '同意并连接',
-    FixAction.reconnect => '重新连接',
-  };
+  static String _fixLabel(FixAction action, AppStrings strings) =>
+      switch (action) {
+        FixAction.login => strings.fixLogin,
+        FixAction.relogin => strings.fixRelogin,
+        FixAction.agreePolicy => strings.agreeAndConnect,
+        FixAction.reconnect => strings.fixReconnect,
+      };
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    final strings = AppStrings.of(context);
     final role = monitor.activeRole;
     final problem = monitor.problem;
     final retryIn = monitor.retryInSeconds;
@@ -89,14 +95,15 @@ class PositionStatusSection extends StatelessWidget {
         : (Icons.radio_button_unchecked, scheme.onSurfaceVariant);
 
     final title =
-        problem?.title ?? (monitor.status.isEmpty ? '正在连接...' : monitor.status);
+        problem?.title ??
+        (monitor.status.isEmpty ? strings.statusConnecting : monitor.status);
     final subtitle = [
-      if (retryIn != null) '$retryIn 秒后自动重连',
+      if (retryIn != null) strings.autoReconnectIn(retryIn),
       ?monitor.warning,
     ].join('\n');
 
     return TfSection(
-      title: '状态',
+      title: strings.sectionStatus,
       children: [
         TfListTile(
           leading: monitor.isConnecting
@@ -110,7 +117,7 @@ class PositionStatusSection extends StatelessWidget {
               Text(title),
               if (monitor.syncedToWebsite)
                 Text(
-                  '已同步至 Zipliner 网页端',
+                  strings.syncedToWebsite,
                   style: theme.textTheme.bodyMedium?.copyWith(
                     color: scheme.onSurfaceVariant,
                   ),
@@ -118,7 +125,7 @@ class PositionStatusSection extends StatelessWidget {
             ],
           ),
           trailing: TfButton.text(
-            label: '重新连接',
+            label: strings.fixReconnect,
             onPressed: monitor.isConnecting ? null : monitor.reconnect,
           ),
           subtitle: subtitle.isEmpty
@@ -140,11 +147,14 @@ class PositionStatusSection extends StatelessWidget {
         CoordinateReadout(monitor: monitor),
         TfListTile(
           leading: const Icon(Icons.person_outline),
-          title: const Text('角色'),
+          title: Text(strings.sectionRoles),
           subtitle: Text(
             role == null
-                ? '未选择'
-                : '${role.displayName} · 服务器 ${role.binding.serverId}',
+                ? strings.notSelected
+                : strings.roleServerLine(
+                    role.displayName,
+                    role.binding.serverId,
+                  ),
           ),
           trailing: monitor.roles.length > 1
               ? const Icon(Icons.chevron_right)
@@ -155,7 +165,7 @@ class PositionStatusSection extends StatelessWidget {
         ),
         TfListTile(
           leading: const Icon(Icons.map_outlined),
-          title: const Text('地图'),
+          title: Text(strings.sectionMap),
           subtitle: Text(
             AppScope.of(context).mapNames.label(monitor.mapId, monitor.levelId),
             style: theme.textTheme.bodyMedium,
@@ -170,14 +180,14 @@ class PositionStatusSection extends StatelessWidget {
               children: [
                 if (!monitor.hasTokens)
                   TfButton(
-                    label: '登录',
+                    label: strings.fixLogin,
                     icon: Icons.login,
                     onPressed: () => addPositionAccount(context),
                   )
                 else if (problem?.action != null &&
                     problem!.action != FixAction.reconnect)
                   TfButton(
-                    label: _fixLabel(problem.action!),
+                    label: _fixLabel(problem.action!, strings),
                     onPressed: () => _fix(context, problem.action!),
                   ),
               ],

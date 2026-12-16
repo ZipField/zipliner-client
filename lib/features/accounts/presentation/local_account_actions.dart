@@ -10,6 +10,7 @@ import 'package:zipliner_client/integrations/skland/skland_models.dart';
 import 'package:zipliner_client/features/accounts/presentation/login/login_page.dart';
 import 'package:zipliner_client/features/accounts/models/login_result.dart';
 import 'package:zipliner_client/features/accounts/presentation/login/login_error.dart';
+import 'package:zipliner_client/l10n/app_strings.dart';
 
 /// 打开登录页，成功后保存 token 并重新连接。返回是否新增了账号。
 Future<bool> addAccount(
@@ -23,7 +24,13 @@ Future<bool> addAccount(
   if (result == null) return false;
   await (repository ?? services.tokens).add(result.token, result.region);
   if (reconnect) unawaited(services.monitor.start());
-  if (context.mounted) showTfToast(context, '登录成功', type: TfToastType.success);
+  if (context.mounted) {
+    showTfToast(
+      context,
+      AppStrings.of(context).loginSuccess,
+      type: TfToastType.success,
+    );
+  }
   return true;
 }
 
@@ -36,15 +43,17 @@ Future<bool> reloginAccount(
   List<RoleSession> expectedRoles = const [],
 }) async {
   final services = AppScope.of(context);
+  final strings = AppStrings.of(context);
   final result = await Navigator.of(context).push<LoginResult>(
     MaterialPageRoute(
-      builder: (_) => LoginPage(initialRegion: account.region, title: '重新登录'),
+      builder: (_) =>
+          LoginPage(initialRegion: account.region, title: strings.reloginTitle),
     ),
   );
   if (result == null) return false;
   try {
     if (result.region != account.region) {
-      throw const SklandException('请登录原账号所在的区服。');
+      throw SklandException(strings.wrongRegion);
     }
     final knownRoles = expectedRoles.isNotEmpty
         ? expectedRoles
@@ -83,13 +92,13 @@ Future<bool> reloginAccount(
       );
     }
     if (!matches) {
-      throw const SklandException('无法确认登录的是原账号，原凭据未更改。请使用原账号登录，或在账号管理中新增账号。');
+      throw SklandException(strings.reloginMismatch);
     }
   } catch (error) {
     if (context.mounted) {
       showTfToast(
         context,
-        loginErrorMessage(error, '无法确认账号身份，原凭据未更改。'),
+        loginErrorMessage(error, strings.reloginIdentityUnknown),
         type: TfToastType.error,
       );
     }
@@ -102,7 +111,7 @@ Future<bool> reloginAccount(
   );
   if (reconnect) unawaited(services.monitor.start());
   if (context.mounted) {
-    showTfToast(context, '重新登录成功', type: TfToastType.success);
+    showTfToast(context, strings.reloginSuccess, type: TfToastType.success);
   }
   return true;
 }

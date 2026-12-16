@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:zipliner_client/features/accounts/application/game_accounts_controller.dart';
 
 import 'package:zipliner_client/features/accounts/presentation/account_badge.dart';
+import 'package:zipliner_client/l10n/app_strings.dart';
 
 class GameAccountRow extends StatelessWidget {
   const GameAccountRow({
@@ -16,6 +17,7 @@ class GameAccountRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    final strings = AppStrings.of(context);
     return Material(
       color: colors.secondaryContainer.withValues(alpha: .65),
       borderRadius: BorderRadius.circular(22),
@@ -49,21 +51,27 @@ class GameAccountRow extends StatelessWidget {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      '${account.region.label} · ${account.roles.length} 个角色',
+                      '${account.region.label(strings)} · ${strings.rolesCount(account.roles.length)}',
                       style: TextStyle(color: colors.onSurfaceVariant),
                     ),
                     if (account.error != null)
-                      Text('登录状态需要检查', style: TextStyle(color: colors.error)),
+                      Text(
+                        strings.loginNeedsCheck,
+                        style: TextStyle(color: colors.error),
+                      ),
                   ],
                 ),
               ),
               if (current)
-                const AccountBadge(
+                AccountBadge(
                   icon: Icons.sports_esports_outlined,
-                  label: '当前角色',
+                  label: strings.currentRoleBadge,
                 ),
               if (account.isDefault)
-                const AccountBadge(icon: Icons.star_outline, label: '默认账号'),
+                AccountBadge(
+                  icon: Icons.star_outline,
+                  label: strings.defaultAccountBadge,
+                ),
               const Icon(Icons.chevron_right),
             ],
           ),

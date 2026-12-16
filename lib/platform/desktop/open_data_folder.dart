@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:tf_framework/tf_framework.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:zipliner_client/l10n/app_strings.dart';
 import 'package:zipliner_client/shared/logging/app_log.dart';
 
 final _openingFolders = <String>{};
@@ -34,7 +35,7 @@ Future<void> openDataFolder(BuildContext context, String path) async {
         Uri.directory(path),
         mode: LaunchMode.externalApplication,
       ).timeout(const Duration(seconds: 5));
-      if (!ok) throw StateError('文件夹未能打开');
+      if (!ok) throw StateError('Folder could not be opened');
     }
   } catch (error, stack) {
     AppLog.instance.error('打开数据文件夹失败', error, stack);
@@ -48,9 +49,12 @@ Future<void> openDataFolder(BuildContext context, String path) async {
       // Opening a folder must not leave the settings action waiting forever.
     }
     if (context.mounted) {
+      final strings = AppStrings.of(context);
       showTfToast(
         context,
-        copied ? '无法打开文件夹，路径已复制到剪贴板' : '无法打开文件夹，请按所示路径手动打开',
+        copied
+            ? strings.folderOpenFailedCopied
+            : strings.folderOpenFailedManual,
         type: TfToastType.warning,
       );
     }

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import 'package:zipliner_client/features/accounts/presentation/login/login_page.dart';
 import 'package:zipliner_client/integrations/skland/skland_models.dart';
+import 'package:zipliner_client/l10n/app_strings.dart';
 
 import 'package:tf_framework/tf_framework.dart';
 
@@ -25,7 +26,7 @@ Future<bool> bindCloudAccount(
       if (context.mounted) {
         showTfToast(
           context,
-          '服务器暂不支持此账号的安全重新登录，请更新后端后重试。',
+          AppStrings.of(context).serverReauthUnsupported,
           type: TfToastType.error,
         );
       }
@@ -33,13 +34,16 @@ Future<bool> bindCloudAccount(
     }
     if (!context.mounted) return false;
   }
+  final strings = AppStrings.of(context);
   final result = await Navigator.of(context).push<bool>(
     MaterialPageRoute(
       builder: (_) => LoginPage(
         bindToCloud: true,
         reauthenticateAccountId: accountId,
         initialRegion: region,
-        title: accountId == null ? '绑定游戏账号' : '重新登录游戏账号',
+        title: accountId == null
+            ? strings.bindGameAccount
+            : strings.reloginGameAccount,
       ),
     ),
   );

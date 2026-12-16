@@ -8,8 +8,9 @@ import 'package:window_manager/window_manager.dart';
 import 'package:zipliner_client/features/position/application/position_monitor.dart';
 import 'package:zipliner_client/app/app_theme.dart';
 import 'package:zipliner_client/features/overlay/desktop_overlay.dart';
+import 'package:zipliner_client/l10n/app_strings.dart';
 
-/// 复用应用设计系统的小型坐标窗；跟随游戏时保留透明、穿透显示。
+/// 复用应用设计系统的悬浮窗；跟随游戏时保留透明、穿透显示。
 class OverlayView extends StatefulWidget {
   const OverlayView({super.key, required this.overlay, required this.monitor});
 
@@ -47,13 +48,14 @@ class _OverlayViewState extends State<OverlayView> {
   @override
   Widget build(BuildContext context) {
     final overlay = widget.overlay;
+    final strings = AppStrings.of(context);
     final weakText = overlay.weakNetworkText;
     final follow = overlay.follow;
     final monitor = widget.monitor;
     final openedAt = overlay.openedAt;
     final showHint =
         openedAt != null && DateTime.now().difference(openedAt) < _hintDuration;
-    // 跟随模式下找不到游戏窗口时，小窗保持可点击，需要露出返回按钮。
+    // 跟随模式下找不到游戏窗口时，悬浮窗保持可点击，需要露出返回按钮。
     final clickable = !follow || overlay.warning != null;
 
     final colors = Theme.of(context).colorScheme;
@@ -121,7 +123,9 @@ class _OverlayViewState extends State<OverlayView> {
     final Widget body = position == null
         ? Text(
             monitor.problem?.title ??
-                (monitor.status.isEmpty ? '正在连接...' : monitor.status),
+                (monitor.status.isEmpty
+                    ? strings.overlayViewConnecting
+                    : monitor.status),
             maxLines: 3,
             overflow: TextOverflow.ellipsis,
             style: mono.copyWith(
@@ -194,7 +198,7 @@ class _OverlayViewState extends State<OverlayView> {
                   ),
                   const SizedBox(width: 5),
                   Text(
-                    '坐标',
+                    strings.overlayCoordinatesLabel,
                     style: small.copyWith(
                       fontWeight: FontWeight.w500,
                       letterSpacing: 1,
@@ -210,17 +214,24 @@ class _OverlayViewState extends State<OverlayView> {
             const SizedBox(height: 4),
           if (follow && overlay.warning != null)
             Text(
-              '未找到游戏窗口',
+              strings.overlayGameWindowNotFoundShort,
               maxLines: 1,
               style: small.copyWith(color: const Color(0xFFFFB4AB)),
             )
           else if (showHint)
-            Text('按 ${overlay.hotkeyLabel} 隐藏坐标窗', maxLines: 1, style: small),
+            Text(
+              strings.overlayHideHint(overlay.hotkeyLabel),
+              maxLines: 1,
+              style: small,
+            ),
           if (target != null) ...[
             const SizedBox(height: 5),
             Row(
               children: [
-                Text('目标', style: small.copyWith(fontWeight: FontWeight.w600)),
+                Text(
+                  strings.overlayTargetLabel,
+                  style: small.copyWith(fontWeight: FontWeight.w600),
+                ),
                 const SizedBox(width: 6),
                 Expanded(
                   child: FittedBox(
@@ -283,7 +294,7 @@ class _OverlayViewState extends State<OverlayView> {
       // 悬浮视图不在 Navigator 之下，没有 Overlay，不能用 Tooltip。
       child: Semantics(
         button: true,
-        label: '返回主界面',
+        label: strings.overlayReturnMain,
         child: InkResponse(
           onTap: overlay.close,
           radius: 14,

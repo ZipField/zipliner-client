@@ -62,7 +62,7 @@ class WeakHotkey {
     final label = event.physicalKey == PhysicalKeyboardKey.tab
         ? 'Tab'
         : event.logicalKey.keyLabel.isEmpty
-        ? event.physicalKey.debugName ?? '按键'
+        ? event.physicalKey.debugName ?? 'Key'
         : event.logicalKey.keyLabel.toUpperCase();
     return WeakHotkey(event.physicalKey, modifiers, label);
   }
